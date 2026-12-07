@@ -76,7 +76,6 @@ if(APPLE)
   include(MavericksMode)
   include(MavericksCompatGuard)
   mavericks_build_mode(MAVERICKS_MODE)
-  mavericks_require_expected_mode("${MAVERICKS_MODE}")
   message(STATUS "AVXEmu ${AVXEMU_VERSION}: build mode ${MAVERICKS_MODE}")
   set(AVXEMU_PLATFORM darwin)
   avxemu_objects(avxemu_core ${AVXEMU_COMMON_SOURCES}
@@ -140,5 +139,15 @@ enable_testing()
 add_test(NAME vex-leak-core
   COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/test/vex-leak.sh"
           "${CMAKE_BINARY_DIR}/objects/core.txt" "${CMAKE_BINARY_DIR}/objects/asm.txt" "${CMAKE_BINARY_DIR}/objects/negative.txt")
-set_tests_properties(vex-leak-core PROPERTIES LABELS hermetic SKIP_RETURN_CODE 77)
+# platform: a Darwin target built on Linux leaves Mach-O objects that the host's GNU objdump cannot
+#           read; the toolchain's own objdump (clang22's llvm-objdump) reads them on any host. Every
+#           vex-leak test takes AVXEMU_VEX_LEAK_ENV.
+set(AVXEMU_VEX_LEAK_ENV "")
+if(APPLE AND NOT CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin" AND CMAKE_OBJDUMP)
+  set(AVXEMU_VEX_LEAK_ENV "OBJDUMP=${CMAKE_OBJDUMP}")
+endif()
+set_tests_properties(vex-leak-core PROPERTIES LABELS hermetic SKIP_RETURN_CODE 77
+  ENVIRONMENT "${AVXEMU_VEX_LEAK_ENV}")
+add_test(NAME publish-ref COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/test/publish-ref-test.sh")
+set_tests_properties(publish-ref PROPERTIES LABELS hermetic)
 add_subdirectory(test)

@@ -2,7 +2,7 @@ name: release
 
 on:
   push:
-    branches: [main]
+    branches: ['**']
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -28,45 +28,32 @@ jobs:
   linux:
     uses: ./.github/workflows/linux.yml
 
-  build:
-    runs-on: macos-26
-    timeout-minutes: 45
+  # spec: shipyard conventions check 40c; INGREDIENTS.md "Versioning" (self-upstream-date) and
+  #       "Declared state" -- the version is derived once, here, and checked against the scheme
+  version-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       ver: ${{ steps.ver.outputs.ver }}
       publish: ${{ steps.ver.outputs.publish }}
+      mode: ${{ steps.ver.outputs.mode }}
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Install mavericks-shipyard
-        uses: Mavergreen/shipyard/.github/actions/install@v1
-
-      - name: Record the toolchain
-        run: |
-          clang --version
-          xcodebuild -version
-
-      - name: Record the pre-build tree
-        run: sh "$SHIPYARD_SCRIPTS/assert-tree-clean.sh" --record
-
+        with: { fetch-depth: 0, persist-credentials: false }
+      - uses: Mavergreen/shipyard/.github/actions/install@v1
       - name: Version (YYYYMMDD.N) + publish decision
         id: ver
         env:
           REPACKAGE: ${{ inputs.repackage }}
+          LOCAL_RELEASE: ${{ inputs.repackage }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          base="$(tr -d '[:space:]' < UPSTREAM_VERSION)"
-          maxn=0
-          for t in $(git tag --list "$base.*"); do
-            n="${t##*.}"
-            case "$n" in ''|*[!0-9]*) : ;; *) [ "$n" -gt "$maxn" ] && maxn="$n" ;; esac
-          done
-          ver="$base.$((maxn + 1))"
+          mode="$(sh "$SHIPYARD_SCRIPTS/release-mode.sh")"
+          ver="$(sh "$SHIPYARD_SCRIPTS/release-version.sh" --product avxemu --mode "$mode")"
           pub=no
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+          # spec: SKILL.md "Release workflow" -- only a dispatch on main publishes; any other ref builds
+          if [ "$GITHUB_EVENT_NAME:$GITHUB_REF" = workflow_dispatch:refs/heads/main ]; then
             if [ "$REPACKAGE" = true ]; then
               pub=yes
             else
@@ -76,27 +63,55 @@ jobs:
               if [ "$answer" = PUBLISH ]; then pub=yes; fi
             fi
           fi
-          printf '%s\n' "$ver" > VERSION
-          { echo "ver=$ver"; echo "publish=$pub"; } >> "$GITHUB_OUTPUT"
-          echo "version=$ver publish=$pub"
+          sh "$SHIPYARD_SCRIPTS/check-release-version.sh" --product avxemu --version "$ver" --sha "$GITHUB_SHA" \
+            --publishing "$pub" --mode "$mode"
+          { echo "ver=$ver"; echo "publish=$pub"; echo "mode=$mode"; } >> "$GITHUB_OUTPUT"
+          echo "version=$ver publish=$pub mode=$mode"
 
-      - name: Configure (cross, pinned 10.9 SDK, with the updater)
-        run: shipyard-cmake --preset cross -DAVXEMU_BUILD_UPDATER=ON
+  build:
+    needs: version-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      ver: ${{ needs.version-check.outputs.ver }}
+      publish: ${{ needs.version-check.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install mavericks-shipyard
+        uses: Mavergreen/shipyard/.github/actions/install@v1
+
+      - name: Record the host and the commit's time
+        run: |
+          uname -a
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+
+      - name: Record the pre-build tree
+        run: sh "$SHIPYARD_SCRIPTS/assert-tree-clean.sh" --record
+
+      - name: Pin the version version-check derived
+        id: ver
+        run: |
+          printf '%s\n' "${{ needs.version-check.outputs.ver }}" > VERSION
+          { echo "ver=${{ needs.version-check.outputs.ver }}"; echo "publish=${{ needs.version-check.outputs.publish }}"; } >> "$GITHUB_OUTPUT"
+
+      - name: Configure (x86_64, pinned 10.9 SDK, with the updater)
+        run: shipyard-cmake --preset x86_64 -DAVXEMU_BUILD_UPDATER=ON
 
       - name: Build + compat guard
-        run: shipyard-cmake --build --preset cross
+        run: shipyard-cmake --build --preset x86_64
 
       - name: Inspect the cross-built instruction inventory
-        run: shipyard-ctest --preset cross -R '^vex-leak-' --no-tests=error
+        run: shipyard-ctest --preset x86_64 -R '^vex-leak-' --no-tests=error
 
       - name: Locate the build
-        run: echo "BUILD=${TMPDIR:-/tmp}/mm-build/$(basename "$PWD")-cross" >> "$GITHUB_ENV"
+        run: echo "BUILD=${MAVERICKS_BUILD_ROOT:-${TMPDIR:-/tmp}/mm-build}/$(basename "$PWD")-x86_64" >> "$GITHUB_ENV"
 
       - name: Package the .pkg
         run: sh packaging/build-pkg.sh "$BUILD" "${{ steps.ver.outputs.ver }}" "$BUILD/dist/avxemu-${{ steps.ver.outputs.ver }}.pkg"
-
-      - name: The package yields exactly the built dylib
-        run: sh test/extract-test.sh "$BUILD/dist/avxemu-${{ steps.ver.outputs.ver }}.pkg" "$BUILD/libavxemu.dylib"
 
       - name: Release notes
         run: |
@@ -201,11 +216,13 @@ jobs:
       SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
 
   publish:
-    needs: [build, scan, linux, on-mavericks]
-    if: needs.build.outputs.publish == 'yes' && needs.build.result == 'success' && needs.scan.result == 'success' && needs.linux.result == 'success' && needs.on-mavericks.result == 'success'
+    needs: [version-check, build, scan, linux, on-mavericks]
+    if: needs.version-check.outputs.publish == 'yes' && needs.version-check.result == 'success' && needs.build.result == 'success' && needs.scan.result == 'success' && needs.linux.result == 'success' && needs.on-mavericks.result == 'success'
     permissions:
       contents: write
     uses: Mavergreen/shipyard/.github/workflows/publish-release.yml@v1
     with:
       version: ${{ needs.build.outputs.ver }}
+      product: avxemu
+      release-mode: ${{ needs.version-check.outputs.mode }}
       artifact: avxemu

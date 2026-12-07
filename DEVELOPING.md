@@ -3,9 +3,9 @@
 Build and test it now:
 
 ```sh
-shipyard-cmake --preset native          # on Mac OS X 10.9; on a modern Mac use --preset cross
-shipyard-cmake --build --preset native
-shipyard-ctest --preset native
+shipyard-cmake --preset x86_64          # on Mac OS X 10.9, a modern Mac or Linux
+shipyard-cmake --build --preset x86_64
+shipyard-ctest --preset x86_64
 ```
 
 Done when ctest prints `100% tests passed`. Skips are fine. On the 10.9 machine (a 6-core Xeon
@@ -46,7 +46,7 @@ Each test carries a label for what it needs. A test whose need is unmet skips.
 | `claude-binary` | `CLAUDE_BIN=<a Claude Code binary>` | wherever you set it |
 | `lowcpu` | full-system QEMU TCG, suitable kernel, static BusyBox | Linux; opt-in locally, required in CI |
 
-To run one label: `shipyard-ctest --preset native -L replay`.
+To run one label: `shipyard-ctest --preset x86_64 -L replay`.
 
 Linux uses `ctest --test-dir "$AVXEMU_BUILD_DIR" -L replay`. Feature-guarded hardware tests
 report CTest skips when their raw CPU requirements are absent; supplying no `CLAUDE_BIN`

@@ -40,12 +40,22 @@ the independent instruction controls and full reduced-CPU matrix. No additional
 `repackage-on-ingredient-bump` caller is warranted for test tools. There are no product
 ingredient pin files here requiring that caller; Shipyard owns SDK/Sparkle pins and updates.
 
+## Versioning
+
+- self-upstream-date
+
 ## Declared state
 
 - upstream: UPSTREAM_VERSION
 
+## Trust
+
+- trust: none: CPU-feature emulation; no TLS
+
 ## Conformance deviations
 
+- build-equivalence-interface:usr/local/mavergreen/avxemu/lib/libavxemu.dylib: built on Linux with clang22 and ld64.lld instead of a macOS runner's Apple clang and ld64, the dylib gains the __TEXT sections __eh_frame and __literals, which ld64 folded elsewhere; its exports, imports, loads, install name and floor are unchanged, and the 10.9 guest's acceptance (43 tests, cachetest included) passes; revisit: when a release built on Linux becomes the comparison's baseline
+- no-recaulk: avxemu is injected into other processes and emulates CPU features; linked with Recaulk (clang22's clang.cfg on a Linux build), it found and patched Recaulk's own FMA and lzcnt paths in itself and never wrote its analysis cache (cachetest). CMakePresets.json sets MAVERICKS_NO_RECAULK, so its C and assembly build without clang.cfg; revisit: if avxemu ever needs a Recaulk fix to a 10.9 function
 - shipyard-cmake-only:test/prepare-linux-ci.sh: Ubuntu-only CI provisioning checks CMake's version before configuration and installs a verified fallback when needed; Shipyard provides no Linux shipyard-cmake executable. The helper rejects other hosts; macOS retains Shipyard's commands.
 - scheme: AVXEmu is its own upstream (no one else's release to repackage), so it versions itself by date as YYYYMMDD.N with no -mavericks.N axis
 
@@ -70,7 +80,8 @@ A packaging-only re-release of the same source (a new `.N`):
 
 ### Before bumping `UPSTREAM_VERSION`
 
-CI cross-builds on macos-26 and inspects the object instruction inventory there. Its
+CI builds on Linux with the pinned clang22 (C and assembly without Recaulk; see `no-recaulk` below)
+and inspects the object instruction inventory there. Its
 `on-mavericks` job installs that run's package on 10.9.5, checks its manifest and dylib bytes,
 loads the installed dylib for its self-test and repo runtime tests, checks updater startup,
 and compares hardware oracles on an AVX2 guest. A CI-only bundle preserves the generated
@@ -84,24 +95,24 @@ were done.
 
 **On a Mac OS X 10.9 machine without AVX2** (the target):
 
-    shipyard-cmake --preset native && shipyard-cmake --build --preset native
-    CLAUDE_BIN=<a Claude Code binary> shipyard-ctest --preset native
+    shipyard-cmake --preset x86_64 && shipyard-cmake --build --preset x86_64
+    CLAUDE_BIN=<a Claude Code binary> shipyard-ctest --preset x86_64
 
 Everything passes or skips. Unlike the KVM guest, this physical AVX-only CPU really
 faults on unsupported instructions, exercising runtime relocation and Claude Code.
 
 **On an Intel Mac with AVX2, FMA and BMI:**
 
-    shipyard-cmake --preset cross && shipyard-cmake --build --preset cross
-    CLAUDE_BIN=<a Claude Code binary> shipyard-ctest --preset cross -L hardware
+    shipyard-cmake --preset x86_64 && shipyard-cmake --build --preset x86_64
+    CLAUDE_BIN=<a Claude Code binary> shipyard-ctest --preset x86_64 -L hardware
 
 Every `*-record` test must say `recording matches`: the committed references still agree
 with silicon.
 
 ### Before dispatching
 
-CI builds with the runner image's clang, which can change from one run to the next, so the
-dylib a release ships has not been through the checks above. Run it on the 10.9 machine before
+CI builds with the pinned clang22, but the dylib a release ships is not the one the checks above
+built on a Mac. Run it on the 10.9 machine before
 the release is dispatched. Push the bump to `main`, take that push build's green run for the
 check below, and dispatch before the nightly reconcile at 06:41 UTC: it is the backstop that
 would otherwise publish the bump unchecked.
@@ -118,13 +129,15 @@ downloaded it on another Mac):
     otool -l libavxemu.dylib | grep 'cmd ?(0x00000032)'          # nothing: no LC_BUILD_VERSION
     AVXEMU_SELFTEST=1 DYLD_INSERT_LIBRARIES=$PWD/libavxemu.dylib /usr/bin/true
 
-Then load it into a Claude Code binary prepared for 10.9, the way README's "Install" section
-loads it into a program. Name the binary itself, not a `claude` wrapper, and use one that does
-not link avxemu, or two copies load and the one under test may not be the one that runs.
+Then load it into a Claude Code binary prepared for 10.9 (the claude-code product's, in
+`~/Library/Caches/dev.mavergreen.claude-code/<version>-*/claude`), not the `claude` wrapper. That
+binary links the installed avxemu, so point a copy at this directory's dylib: one copy loads, and
+it is the one under test.
 
-    otool -L <claude binary> | grep avxemu        # nothing; else two copies load
-    DYLD_PRINT_LIBRARIES=1 DYLD_INSERT_LIBRARIES=$PWD/libavxemu.dylib <claude binary> --version 2>&1 | grep -E 'libavxemu|^[0-9]'
-    DYLD_INSERT_LIBRARIES=$PWD/libavxemu.dylib <claude binary> -p 'Say ok.'
+    cp <claude binary> ./claude-test
+    install_name_tool -change /usr/local/mavergreen/avxemu/lib/libavxemu.dylib $PWD/libavxemu.dylib ./claude-test
+    DYLD_PRINT_LIBRARIES=1 ./claude-test --version 2>&1 | grep -E 'libavxemu|^[0-9]'
+    ./claude-test -p 'Say ok.'
 
 The library list shows this directory's `libavxemu.dylib`, the version prints, and the reply
 comes back.

@@ -24,6 +24,9 @@ sudo installer -pkg "$pkg" -target /
 installed=/usr/local/mavergreen/avxemu
 [ "$(/usr/libexec/PlistBuddy -c 'Print :version' "$installed/mavergreen.plist")" = "$version" ]
 cmp "$installed/lib/libavxemu.dylib" "$build/libavxemu.dylib"
+# platform: the extraction recipe needs pkgutil, and its negative control pkgbuild; 10.9 has both,
+#           a Linux build host neither.
+sh "$source/test/extract-test.sh" "$pkg" "$build/libavxemu.dylib"
 # spec: DEVELOPING.md "Mavericks CI" -- linked and inserted tests must use the installed pkg;
 #       embedded-core tests still use the same cross build.
 rm "$build/libavxemu.dylib"

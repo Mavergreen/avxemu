@@ -205,7 +205,7 @@ endfunction()
 add_test(NAME vex-leak-controls COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/vex-leak-test.sh"
   "${CMAKE_CURRENT_SOURCE_DIR}/vex-leak.sh" "${CMAKE_BINARY_DIR}/objects/asm.txt"
   "${CMAKE_BINARY_DIR}/objects/negative.txt")
-set_tests_properties(vex-leak-controls PROPERTIES LABELS hermetic)
+set_tests_properties(vex-leak-controls PROPERTIES LABELS hermetic ENVIRONMENT "${AVXEMU_VEX_LEAK_ENV}")
 
 add_test(NAME run-wrapper COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/run-test.sh" "${CMAKE_CURRENT_SOURCE_DIR}/run.sh")
 
@@ -446,7 +446,8 @@ file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/objects/replay.txt" CONTENT "$<JOIN:${
 add_test(NAME vex-leak-replay
   COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/vex-leak.sh"
           "${CMAKE_BINARY_DIR}/objects/replay.txt" "${CMAKE_BINARY_DIR}/objects/asm.txt" "${CMAKE_BINARY_DIR}/objects/negative.txt")
-set_tests_properties(vex-leak-replay PROPERTIES LABELS hermetic SKIP_RETURN_CODE 77)
+set_tests_properties(vex-leak-replay PROPERTIES LABELS hermetic SKIP_RETURN_CODE 77
+  ENVIRONMENT "${AVXEMU_VEX_LEAK_ENV}")
 
 # Every test here loads avxemu, whose constructor would otherwise record its load-time analysis
 # into ~/Library/Caches/avxemu (src/lcache.c). Only cachetest uses the cache, in a directory of

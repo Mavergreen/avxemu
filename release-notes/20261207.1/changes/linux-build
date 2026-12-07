@@ -1,0 +1,1 @@
+AVXEmu is now built on Linux, without Recaulk, and ships the current updater and install scripts; it passes the same Mac OS X 10.9 acceptance tests.

@@ -1,5 +1,5 @@
 #!/bin/sh
-# platform: macOS-only -- drives shipyard's stage_product.sh, build_component_pkg.sh and set_install_floor.sh
+# platform: host-agnostic
 #   usage: build-pkg.sh BUILD-DIR VERSION OUT.pkg
 #          Stages libavxemu.dylib (byte for byte as built and tested), the docs and the updater under
 #          /usr/local/mavergreen/avxemu, and wraps them in a 10.9.5-floored product archive.
