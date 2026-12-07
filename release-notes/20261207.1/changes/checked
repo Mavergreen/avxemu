@@ -1,0 +1,1 @@
+AVXEmu passes its self-test and runs Claude Code on Mac OS X 10.9 without AVX2, and passes its hardware tests on an Intel Mac with AVX2, FMA and BMI.
