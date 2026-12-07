@@ -101,7 +101,7 @@ static int child(void) {
 }
 
 static char g_dir[512], g_self[1024];
-typedef struct { char fp[17]; size_t pool; int ok; char stat[64]; long built, placed; unsigned long long base; } result;
+typedef struct { char fp[17]; size_t pool; int ok; char stat[200]; long built, placed; unsigned long long base; } result;
 
 /* AVXEMU_NATIVE_STATS: "<what>\t<n>". Absent when the trampoline pass found nothing to do. */
 static long stat_line(const char *buf, const char *what) {
@@ -227,7 +227,7 @@ int main(void) {
     lc_hdr h; int fd = open(path, O_RDONLY);
     if (fd < 0 || read(fd, &h, sizeof h) != sizeof h) {
         if (fd >= 0) close(fd);
-        fprintf(stderr, "cachetest: cannot read recorded header\n"); return 2;
+        fprintf(stderr, "cachetest: cannot read recorded header; the cold start said: %s\n", a.stat); return 2;
     }
     close(fd);
     /* capable means forced from here on: FORCEPATCH runs the lzcnt pass, FORCETRAMP

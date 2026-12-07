@@ -173,6 +173,23 @@ int main(void) {
     assert(!avxemu_patch_safe(second+2,5));
     assert(avxemu_patch_limit(second)==second+4);
     assert(!avxemu_patch_limit(second+4));
+    /* Darwin's linear (legacy) sweep: a range that ends in declared data -- a jump table
+     * last in __text, as Recaulk's ___recaulk_libm_round64 links -- whose bytes, decoded
+     * as code, run past the range's end. The sweep steps over the data and still finds the
+     * cpuid; decoding it would abandon the image's whole cpuid pass, and its cache. */
+    uint8_t *tail = mmap(0, page, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANON, -1, 0);
+    assert(tail != MAP_FAILED);
+    static const uint8_t tail_data[] = {0x0f, 0xa2, 0xc3, 0x90, 0xd5, 0xff, 0xff, 0xff};
+    memcpy(tail, tail_data, sizeof tail_data);
+    assert(!mprotect(tail, page, PROT_READ | PROT_EXEC));
+    avxemu_code_range tr = {tail, 0, sizeof tail_data, sizeof tail_data, AVXEMU_PROT_R | AVXEMU_PROT_X};
+    avxemu_function tf = {0, 0, sizeof tail_data};
+    avxemu_data_span td = {0, 4, sizeof tail_data, AVXEMU_DATA_JUMP32};
+    avxemu_image ti = {&tr, 1, &tf, 1, 0, &td, 1, AVXEMU_SCAN_LEGACY};
+    assert(avxemu_image_data_valid(&ti));
+    assert(avxemu_cpuid_patch_image(&ti, 0) == 1);
+    assert(tail[1] == 0x0b && !memcmp(tail + 4, tail_data + 4, sizeof tail_data - 4));
+    munmap(tail, page);
     assert(avxemu_pool_init(0, 1u << 20));
     decoded d;
     assert(decode(real + 2, &d) == 4);

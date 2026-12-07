@@ -40,7 +40,8 @@ void avxemu_lc_invalid(void);      /* a replay disagreed with the program: drop 
 void avxemu_lc_rec_cpuid(lc_site site);
 void avxemu_lc_rec_byte(lc_site site, uint8_t old, uint8_t neu);
 void avxemu_lc_rec_run(lc_site site, uint32_t n, lc_site resume);
-void avxemu_lc_rec_fail(void);     /* the recording would be incomplete: write nothing */
+void avxemu_lc_rec_fail(const char *why); /* the recording would be incomplete: write nothing;
+                                           * AVXEMU_CACHE_STATS names the first why */
 
 uint32_t avxemu_lc_cpuid(const lc_site **sites);
 uint32_t avxemu_lc_bytes(const lc_byte **ent);

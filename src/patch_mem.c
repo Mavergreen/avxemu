@@ -291,7 +291,7 @@ long avxemu_zcnt_apply(avxemu_zcnt_plan *plan) {
     for(size_t i=0;i<plan->count;i++) {
         lc_site site=plan->sites[i];
         if(image->ranges[site.range].base[site.off]!=0xf3) {
-            avxemu_lc_rec_fail(); avxemu_zcnt_discard(plan); return -1;
+            avxemu_lc_rec_fail("an lzcnt/tzcnt site changed before its prefix was written"); avxemu_zcnt_discard(plan); return -1;
         }
     }
     if (avxemu_lc_mode == LC_REPLAY) {
@@ -311,7 +311,7 @@ long avxemu_zcnt_apply(avxemu_zcnt_plan *plan) {
         const avxemu_code_range *range = &image->ranges[ri];
         size_t nsaved;
         avxemu_mapping *saved = avxemu_patch_write_begin((uintptr_t)range->base, range->size, &nsaved);
-        if (!saved) { avxemu_lc_rec_fail(); avxemu_zcnt_discard(plan); return -1; }
+        if (!saved) { avxemu_lc_rec_fail("lzcnt/tzcnt pass could not make code writable"); avxemu_zcnt_discard(plan); return -1; }
         while (i < plan->count && plan->sites[i].range == ri) {
             lc_site site = plan->sites[i++];
             range->base[site.off] = 0xf0;

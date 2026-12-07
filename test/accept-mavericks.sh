@@ -61,9 +61,10 @@ status=0
 sh "$SHIPYARD_SCRIPTS/run-repo-tests.sh" mavericks-vm > "$build/mavericks-tests.log" 2>&1 || status=$?
 cat "$build/mavericks-tests.log"
 [ "$status" -eq 0 ] || exit 1
-# platform: threadtest probes the instruction and skips when it cannot fault on this AVX2 host.
+# platform: threadtest probes the instruction and skips when it cannot fault on this AVX2 host;
+#           own-text needs nm and otool, which the guest lacks, and runs in CI's build job instead.
 #           Every other selected test, including the hardware oracles, must run.
-if grep '\*\*\*Skipped' "$build/mavericks-tests.log" | grep -v 'threadtest'; then
+if grep '\*\*\*Skipped' "$build/mavericks-tests.log" | grep -vE ': (threadtest|own-text) '; then
   echo 'unexpected skipped Mavericks acceptance test'; exit 1
 fi
 echo "Mavericks acceptance passed for installed AVXEmu $version"

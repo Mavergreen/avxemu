@@ -158,7 +158,7 @@ static void fixture(int which) {
     avxemu_lc_begin();
     if (legacy_data || which <= 5 || which>=26 || (which >= 10 && which <= 16 && which != 13)) {
         assert(avxemu_lc_mode == LC_RECORD); /* malformed files are misses */
-        avxemu_lc_rec_fail();
+        avxemu_lc_rec_fail("test");
     } else {
         assert(avxemu_lc_mode == LC_REPLAY);
         if ((which == 21 || which == 22)) {

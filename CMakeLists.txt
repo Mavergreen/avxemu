@@ -144,10 +144,15 @@ add_test(NAME vex-leak-core
 #           vex-leak test takes AVXEMU_VEX_LEAK_ENV.
 set(AVXEMU_VEX_LEAK_ENV "")
 if(APPLE AND NOT CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin" AND CMAKE_OBJDUMP)
-  set(AVXEMU_VEX_LEAK_ENV "OBJDUMP=${CMAKE_OBJDUMP}")
+  set(AVXEMU_VEX_LEAK_ENV "OBJDUMP=${CMAKE_OBJDUMP}" "NM=${CMAKE_NM}")
 endif()
 set_tests_properties(vex-leak-core PROPERTIES LABELS hermetic SKIP_RETURN_CODE 77
   ENVIRONMENT "${AVXEMU_VEX_LEAK_ENV}")
+# The linked library, not only avxemu's own objects: whatever the toolchain links in must not
+# bring code avxemu would have to emulate in itself.
+add_test(NAME own-text COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/test/own-text.sh"
+         $<TARGET_FILE:avxemu> "${CMAKE_BINARY_DIR}/objects/asm.txt")
+set_tests_properties(own-text PROPERTIES LABELS hermetic SKIP_RETURN_CODE 77 ENVIRONMENT "${AVXEMU_VEX_LEAK_ENV}")
 add_test(NAME publish-ref COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/test/publish-ref-test.sh")
 set_tests_properties(publish-ref PROPERTIES LABELS hermetic)
 add_subdirectory(test)

@@ -404,6 +404,12 @@ long lde_scan_sites(const uint8_t *text, size_t begin, size_t end,
                     size_t *out, size_t capacity, lde_trap_lookup traps) {
     return scan_sites(text,begin,end,readable,required,recursive,out,capacity,traps,0,0,0);
 }
+long lde_scan_sites_excluding(const uint8_t *text, size_t begin, size_t end,
+                              size_t readable, unsigned required,
+                              size_t *out, size_t capacity, lde_trap_lookup traps,
+                              const uint8_t *excluded) {
+    return scan_sites(text,begin,end,readable,required,0,out,capacity,traps,excluded,0,0);
+}
 long lde_collect_zcnt(const uint8_t *text, size_t begin, size_t end,
                       size_t readable, unsigned required, int recursive,
                       const uint8_t *excluded, uint8_t *selected, int partial,

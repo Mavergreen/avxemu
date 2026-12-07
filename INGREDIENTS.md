@@ -55,7 +55,7 @@ ingredient pin files here requiring that caller; Shipyard owns SDK/Sparkle pins 
 ## Conformance deviations
 
 - build-equivalence-interface:usr/local/mavergreen/avxemu/lib/libavxemu.dylib: built on Linux with clang22 and ld64.lld instead of a macOS runner's Apple clang and ld64, the dylib gains the __TEXT sections __eh_frame and __literals, which ld64 folded elsewhere; its exports, imports, loads, install name and floor are unchanged, and the 10.9 guest's acceptance (43 tests, cachetest included) passes; revisit: when a release built on Linux becomes the comparison's baseline
-- no-recaulk: avxemu is injected into other processes and emulates CPU features; linked with Recaulk (clang22's clang.cfg on a Linux build), it found and patched Recaulk's own FMA and lzcnt paths in itself and never wrote its analysis cache (cachetest). CMakePresets.json sets MAVERICKS_NO_RECAULK, so its C and assembly build without clang.cfg; revisit: if avxemu ever needs a Recaulk fix to a 10.9 function
+- no-recaulk: avxemu is injected into other processes and emulates CPU features, so its own __text must hold none of the instructions it emulates (test/own-text.sh); Recaulk's fma dispatch brings vfmadd213sd (___recaulk_fma_hardware), which own-text names, so CMakePresets.json sets MAVERICKS_NO_RECAULK and its C and assembly build without clang.cfg, and fma() is 10.9 libm's, whose sign is wrong when a*b and c cancel (as in every release so far); revisit: when Recaulk ships RECAULK_NO_CPU_DISPATCH and shipyard's knob for it, which own-text must then pass
 - shipyard-cmake-only:test/prepare-linux-ci.sh: Ubuntu-only CI provisioning checks CMake's version before configuration and installs a verified fallback when needed; Shipyard provides no Linux shipyard-cmake executable. The helper rejects other hosts; macOS retains Shipyard's commands.
 - scheme: AVXEmu is its own upstream (no one else's release to repackage), so it versions itself by date as YYYYMMDD.N with no -mavericks.N axis
 
@@ -80,7 +80,7 @@ A packaging-only re-release of the same source (a new `.N`):
 
 ### Before bumping `UPSTREAM_VERSION`
 
-CI builds on Linux with the pinned clang22 (C and assembly without Recaulk; see `no-recaulk` below)
+CI builds on Linux with the pinned clang22 (C and assembly without Recaulk; see the `no-recaulk` deviation)
 and inspects the object instruction inventory there. Its
 `on-mavericks` job installs that run's package on 10.9.5, checks its manifest and dylib bytes,
 loads the installed dylib for its self-test and repo runtime tests, checks updater startup,
@@ -141,6 +141,13 @@ it is the one under test.
 
 The library list shows this directory's `libavxemu.dylib`, the version prints, and the reply
 comes back.
+
+Then, on that same AVX-only Mac, in a build of the dispatched commit, `fma-cancel` must PASS, not
+skip: emulated FMA calls `fma()`, and 10.9's libm `fma` returns some cancellations with the wrong
+sign on a CPU without FMA, which an AVX2 Mac or the AVX2 guest never shows. A skip names that
+defect; it means the build has not linked Recaulk's `fma`, and the release waits.
+
+    shipyard-ctest --preset x86_64 -R '^fma-cancel$' --output-on-failure
 
 Record the result in the release's notes file, in the words the notes use:
 

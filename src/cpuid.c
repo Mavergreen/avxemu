@@ -104,12 +104,12 @@ long avxemu_cpuid_patch_image(const avxemu_image *image, int recursive) {
     if (!image || !avxemu_image_data_valid(image)) return 0;
     size_t available = sizeof g_cpuid_addrs / sizeof g_cpuid_addrs[0] - g_cpuid_count;
     size_t *sites = malloc((available ? available : 1) * sizeof *sites);
-    if (!sites) { avxemu_lc_rec_fail(); return 0; }
+    if (!sites) { avxemu_lc_rec_fail("out of memory for cpuid sites"); return 0; }
     avxemu_scan *scan=image->strategy==AVXEMU_SCAN_STRICT ?
         avxemu_scan_prepare(image,avxemu_cpuid_trap,AVXEMU_SCAN_WORK_LIMIT):0;
     if(image->strategy==AVXEMU_SCAN_STRICT && !scan) {
         if(avxemu_lc_mode==LC_REPLAY) avxemu_lc_invalid();
-        avxemu_lc_rec_fail();free(sites);return 0;
+        avxemu_lc_rec_fail("cpuid pass could not prepare a strict scan");free(sites);return 0;
     }
     if (avxemu_lc_mode == LC_REPLAY) {
         const lc_site *cached; uint32_t n = avxemu_lc_cpuid(&cached);
@@ -134,9 +134,21 @@ long avxemu_cpuid_patch_image(const avxemu_image *image, int recursive) {
         } else ok = 0;
         if (!ok) {
             if (!recursive && image->strategy!=AVXEMU_SCAN_STRICT) {
-                long n = lde_scan_sites(range->base, 0, range->size, range->readable,
-                                        LDE_CPUID, 0, sites, available, avxemu_cpuid_trap);
-                if (n < 0) { avxemu_lc_rec_fail(); continue; }
+                /* Step over the image's declared data (jump tables in __text): decoded
+                 * as code, a table byte that is no instruction ends the sweep. */
+                uint8_t *excluded = 0;
+                for (size_t di = 0; di < image->ndata; di++) {
+                    const avxemu_data_span *d = &image->data[di];
+                    if (d->range != ri) continue;
+                    if (!excluded && !(excluded = calloc(range->size, 1))) break;
+                    memset(excluded + d->begin, 1, d->end - d->begin);
+                }
+                long n = -1;
+                if (excluded || !image->ndata || !avxemu_image_data_overlap(image, (uint32_t)ri, 0, range->size))
+                    n = lde_scan_sites_excluding(range->base, 0, range->size, range->readable,
+                                                 LDE_CPUID, sites, available, avxemu_cpuid_trap, excluded);
+                free(excluded);
+                if (n < 0) { avxemu_lc_rec_fail("cpuid sweep met bytes that are no instruction outside the image's declared data, or more sites than the table holds"); continue; }
                 count = (size_t)n;
             } else {
                 for (size_t fi = 0; fi < image->nfunctions; fi++) {
@@ -162,7 +174,7 @@ long avxemu_cpuid_patch_image(const avxemu_image *image, int recursive) {
                     if (n < 0) { ok = -1; break; }
                     count += (size_t)n;
                 }
-                if (ok == -1) { avxemu_lc_rec_fail(); continue; }
+                if (ok == -1) { avxemu_lc_rec_fail("cpuid function scan failed or found more sites than the table holds"); continue; }
             }
         }
         size_t kept=0;
@@ -174,7 +186,7 @@ long avxemu_cpuid_patch_image(const avxemu_image *image, int recursive) {
         if (!count) continue;
         size_t nsaved;
         avxemu_mapping *saved = avxemu_patch_write_begin((uintptr_t)range->base, range->size, &nsaved);
-        if (!saved) { avxemu_lc_rec_fail(); continue; }
+        if (!saved) { avxemu_lc_rec_fail("cpuid pass could not make code writable"); continue; }
         for (size_t i = 0; i < count; i++) {
             uint8_t *p = range->base + sites[i];
             size_t at = g_cpuid_count;

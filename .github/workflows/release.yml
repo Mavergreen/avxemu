@@ -105,7 +105,7 @@ jobs:
         run: shipyard-cmake --build --preset x86_64
 
       - name: Inspect the cross-built instruction inventory
-        run: shipyard-ctest --preset x86_64 -R '^vex-leak-' --no-tests=error
+        run: shipyard-ctest --preset x86_64 -R '^(vex-leak-.*|own-text)$' --no-tests=error
 
       - name: Locate the build
         run: echo "BUILD=${MAVERICKS_BUILD_ROOT:-${TMPDIR:-/tmp}/mm-build}/$(basename "$PWD")-x86_64" >> "$GITHUB_ENV"

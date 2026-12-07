@@ -21,6 +21,13 @@ enum { LDE_LZCNT = 1, LDE_TZCNT = 2, LDE_CPUID = 4 };
 long lde_scan_sites(const uint8_t *text, size_t begin, size_t end,
                     size_t readable, unsigned required, int recursive,
                     size_t *out, size_t capacity, lde_trap_lookup traps);
+/* lde_scan_sites over [begin,end) that steps over bytes excluded[q] marks (declared
+ * data such as jump tables, which a linear sweep would otherwise decode, and abandon
+ * at the first byte that is no instruction). excluded is indexed from text. */
+long lde_scan_sites_excluding(const uint8_t *text, size_t begin, size_t end,
+                              size_t readable, unsigned required,
+                              size_t *out, size_t capacity, lde_trap_lookup traps,
+                              const uint8_t *excluded);
 /* Shared masked collector for legacy function scans and partial range mop-up.
  * excluded/selected are indexed by text offsets. On failure selected may be
  * partial; callers discard a failed function attempt before recursive fallback. */

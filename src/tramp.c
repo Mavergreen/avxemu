@@ -1771,7 +1771,7 @@ static long emit_run(uint8_t *text, size_t fstart, size_t fend,
             if (avxemu_image_find(g_patch_image, (uintptr_t)(text + offs[s]), 5, &range, &off)) {
                 lc_site site = {range, 0, off}, resume = {range, 0, re};
                 avxemu_lc_rec_run(site, (uint32_t)rn, resume);
-            } else avxemu_lc_rec_fail();
+            } else avxemu_lc_rec_fail("a trampoline run lies outside the image's code ranges");
             return 1;
         }
     }
@@ -2228,13 +2228,13 @@ long avxemu_install_trampolines(void) {
     if (!page || hint > UINTPTR_MAX - 0x100000) return 0;
     hint = (hint + 0x100000) / page * page;
     if (!g_pool && !avxemu_pool_init((void *)hint, 96u << 20)) {
-        avxemu_lc_rec_fail(); return 0;
+        avxemu_lc_rec_fail("trampoline pool could not be placed near the image"); return 0;
     }
     avxemu_scan *scan=image->strategy==AVXEMU_SCAN_STRICT ?
         avxemu_scan_prepare(image,avxemu_cpuid_trap,AVXEMU_SCAN_WORK_LIMIT):0;
     if(image->strategy==AVXEMU_SCAN_STRICT && !scan) {
         if(avxemu_lc_mode==LC_REPLAY) avxemu_lc_invalid();
-        avxemu_lc_rec_fail();return 0;
+        avxemu_lc_rec_fail("trampoline pass could not prepare a strict scan");return 0;
     }
     if (avxemu_lc_mode == LC_REPLAY && !replay_runs_valid(image,scan)) avxemu_lc_invalid();
     long total = 0;
@@ -2243,7 +2243,7 @@ long avxemu_install_trampolines(void) {
         size_t nsaved;
         avxemu_mapping *saved = avxemu_patch_write_begin((uintptr_t)range->base, range->size, &nsaved);
         if (!saved) {
-            avxemu_lc_rec_fail(); continue;
+            avxemu_lc_rec_fail("trampoline pass could not make code writable"); continue;
         }
         if (avxemu_lc_mode == LC_REPLAY) {
             total += replay_runs(image, (uint32_t)ri);

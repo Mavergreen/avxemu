@@ -412,6 +412,9 @@ endfunction()
 avxemu_objects(t_exec "${PROJECT_SOURCE_DIR}/src/exec.c" "${PROJECT_SOURCE_DIR}/src/exec_bmi.c"
                       "${PROJECT_SOURCE_DIR}/src/softfma.c" "${PROJECT_SOURCE_DIR}/src/names.c")
 avxemu_oracle(oracle DRIVER oracle.c HW oracle_hw.c LINK t_exec)
+avxemu_test_exe(fma-cancel SOURCES fma_cancel.c LINK t_exec)
+add_test(NAME fma-cancel COMMAND $<TARGET_FILE:fma-cancel>)
+set_tests_properties(fma-cancel PROPERTIES LABELS hermetic SKIP_RETURN_CODE 77)
 
 avxemu_objects(t_bmi "${PROJECT_SOURCE_DIR}/src/exec_bmi.c" "${PROJECT_SOURCE_DIR}/src/names.c")
 avxemu_oracle(bmi_oracle DRIVER bmi_oracle.c HW bmi_hw.c LINK t_bmi)

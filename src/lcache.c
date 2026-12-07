@@ -60,6 +60,7 @@ int avxemu_lc_mode = LC_OFF;
 static lc_key    g_key;
 static char      g_path[1024], g_dir[1024];
 static int       g_stats, g_failed;
+static const char *g_failwhy;   /* the first avxemu_lc_rec_fail reason, for AVXEMU_CACHE_STATS */
 static lc_site  *g_cpuid;  static uint32_t g_ncpuid, g_capcpuid;
 static lc_byte  *g_bytes;  static uint32_t g_nbytes, g_capbytes;
 static lc_run   *g_runs;   static uint32_t g_nruns,  g_capruns;
@@ -254,7 +255,7 @@ void avxemu_lc_begin(void) {
     const char *s = getenv("AVXEMU_CACHE_STATS");
     g_stats = s && *s && *s != '0';
     avxemu_lc_mode = LC_OFF;
-    g_failed = 0;
+    g_failed = 0; g_failwhy = 0;
     if (getenv("AVXEMU_NOCACHE")) return;
     const avxemu_image *image = avxemu_image_main();
     if (!image || !image->ranges || !image->nranges || image->nranges > UINT32_MAX) return;
@@ -277,9 +278,9 @@ void avxemu_lc_invalid(void) {
 
 /* ---- recording ---- */
 #define GROW(arr, n, cap, T) do { if ((n) == (cap)) { \
-    if ((cap) > UINT32_MAX / 2 || (size_t)(cap) > SIZE_MAX / 2 / sizeof(T)) { g_failed = 1; return; } \
+    if ((cap) > UINT32_MAX / 2 || (size_t)(cap) > SIZE_MAX / 2 / sizeof(T)) { avxemu_lc_rec_fail("recording table too large"); return; } \
     uint32_t nc = (cap) ? (cap) * 2 : 256; \
-    T *na = realloc((arr), (size_t)nc * sizeof(T)); if (!na) { g_failed = 1; return; } (arr) = na; (cap) = nc; } } while (0)
+    T *na = realloc((arr), (size_t)nc * sizeof(T)); if (!na) { avxemu_lc_rec_fail("out of memory for the recording"); return; } (arr) = na; (cap) = nc; } } while (0)
 
 void avxemu_lc_rec_cpuid(lc_site site) {
     if (avxemu_lc_mode != LC_RECORD) return;
@@ -300,7 +301,7 @@ void avxemu_lc_rec_run(lc_site site, uint32_t n, lc_site resume) {
 }
 /* Something the recording depends on did not happen (allocation, a pass that
  * could not run): write nothing rather than a partial answer. */
-void avxemu_lc_rec_fail(void) { g_failed = 1; }
+void avxemu_lc_rec_fail(const char *why) { if (!g_failed) g_failwhy = why; g_failed = 1; }
 
 /* Old cache files, from Claude Code versions long gone: drop anything a month
  * untouched. Our own was just written, so it is never old. */
@@ -332,7 +333,10 @@ void avxemu_lc_end(void) {
     if (avxemu_lc_mode != LC_RECORD) return;
     size_t body;
     if (g_failed || !body_size(g_ncpuid, g_nbytes, g_nruns, (64u << 20) - sizeof(lc_hdr), &body)) {
-        say("miss, not written (incomplete)"); goto cleanup;
+        char m[200];
+        snprintf(m, sizeof m, "miss, not written, incomplete: %s",
+                 g_failed ? (g_failwhy ? g_failwhy : "unspecified") : "recording too large");
+        say(m); goto cleanup;
     }
     uint8_t *buf = malloc(sizeof(lc_hdr) + body);
     if (!buf) goto cleanup;
