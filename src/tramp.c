@@ -2200,6 +2200,27 @@ static long replay_runs(const avxemu_image *image, uint32_t range) {
     }
     return total;
 }
+/* AVXEMU_NATIVE_STATS run-composition report (stderr). Made also when no pool
+ * can be placed, so the report says "placed runs 0" instead of nothing. */
+static void nstats_report(void) {
+    if (!g_nstats) return;
+    emit("=== AVXEMU_NATIVE_STATS (install-time run composition) ===\n");
+    emit("native-accept runs\t"); as_u64(2, g_ns_accept); emit("\n");
+    emit("native-decline runs\t"); as_u64(2, g_ns_decline); emit("\n");
+    emit("single-insn runs\t"); as_u64(2, g_ns_single); emit("\n");
+    emit("multi-insn runs\t"); as_u64(2, g_ns_multi); emit("\n");
+    /* the runs above were built; this many jmps actually landed (a pool out
+     * of rel32 reach of __text, as on macOS 15, places none) */
+    emit("placed runs\t"); as_u64(2, g_ns_placed); emit("\n");
+    int idx[VEX_OP_COUNT]; int m = 0;
+    for (int i = 0; i < VEX_OP_COUNT; i++) if (g_ns_block_op[i]) idx[m++] = i;
+    for (int i = 0; i < m; i++){ int best = i;
+        for (int j = i + 1; j < m; j++) if (g_ns_block_op[idx[j]] > g_ns_block_op[idx[best]]) best = j;
+        int t = idx[i]; idx[i] = idx[best]; idx[best] = t; }
+    emit("-- first-blocking op in declined runs (desc) --\n");
+    for (int i = 0; i < m; i++){ const char *nm = vex_op_name((vex_op)idx[i]);
+        emit(nm); emit("\t"); as_u64(2, g_ns_block_op[idx[i]]); emit("\n"); }
+}
 
 /* Install trampolines over the main executable. Returns jmps written. */
 long avxemu_install_trampolines(void) {
@@ -2228,7 +2249,8 @@ long avxemu_install_trampolines(void) {
     if (!page || hint > UINTPTR_MAX - 0x100000) return 0;
     hint = (hint + 0x100000) / page * page;
     if (!g_pool && !avxemu_pool_init((void *)hint, 96u << 20)) {
-        avxemu_lc_rec_fail("trampoline pool could not be placed near the image"); return 0;
+        avxemu_lc_rec_fail("trampoline pool could not be placed near the image");
+        nstats_report(); return 0;
     }
     avxemu_scan *scan=image->strategy==AVXEMU_SCAN_STRICT ?
         avxemu_scan_prepare(image,avxemu_cpuid_trap,AVXEMU_SCAN_WORK_LIMIT):0;
@@ -2258,23 +2280,6 @@ long avxemu_install_trampolines(void) {
     }
 
     avxemu_scan_free(scan);
-    if (g_nstats){   /* AVXEMU_NATIVE_STATS run-composition report (stderr) */
-        emit("=== AVXEMU_NATIVE_STATS (install-time run composition) ===\n");
-        emit("native-accept runs\t"); as_u64(2, g_ns_accept); emit("\n");
-        emit("native-decline runs\t"); as_u64(2, g_ns_decline); emit("\n");
-        emit("single-insn runs\t"); as_u64(2, g_ns_single); emit("\n");
-        emit("multi-insn runs\t"); as_u64(2, g_ns_multi); emit("\n");
-        /* the runs above were built; this many jmps actually landed (a pool out
-         * of rel32 reach of __text, as on macOS 15, places none) */
-        emit("placed runs\t"); as_u64(2, g_ns_placed); emit("\n");
-        int idx[VEX_OP_COUNT]; int m = 0;
-        for (int i = 0; i < VEX_OP_COUNT; i++) if (g_ns_block_op[i]) idx[m++] = i;
-        for (int i = 0; i < m; i++){ int best = i;
-            for (int j = i + 1; j < m; j++) if (g_ns_block_op[idx[j]] > g_ns_block_op[idx[best]]) best = j;
-            int t = idx[i]; idx[i] = idx[best]; idx[best] = t; }
-        emit("-- first-blocking op in declined runs (desc) --\n");
-        for (int i = 0; i < m; i++){ const char *nm = vex_op_name((vex_op)idx[i]);
-            emit(nm); emit("\t"); as_u64(2, g_ns_block_op[idx[i]]); emit("\n"); }
-    }
+    nstats_report();
     return total;
 }
