@@ -1,0 +1,1 @@
+AVXEmu runs programs whose code is split across several executable segments, as Claude Code 2.1.339 is, instead of refusing them with "cannot initialize executable metadata".
