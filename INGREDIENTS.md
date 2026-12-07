@@ -142,10 +142,12 @@ it is the one under test.
 The library list shows this directory's `libavxemu.dylib`, the version prints, and the reply
 comes back.
 
-Then, on that same AVX-only Mac, in a build of the dispatched commit, `fma-cancel` must PASS, not
-skip: emulated FMA calls `fma()`, and 10.9's libm `fma` returns some cancellations with the wrong
-sign on a CPU without FMA, which an AVX2 Mac or the AVX2 guest never shows. A skip names that
-defect; it means the build has not linked Recaulk's `fma`, and the release waits.
+Then, on that same AVX-only Mac, in a build of the dispatched commit, run `fma-cancel`. Emulated
+FMA calls `fma()`, and 10.9's libm `fma` returns some cancellations with the wrong sign on a CPU
+without FMA, which an AVX2 Mac or the AVX2 guest never shows. A build that links Recaulk's `fma`
+must PASS; if it skips, the release waits. A build without Recaulk (the `no-recaulk` deviation
+above) skips, naming that defect: it ships 10.9's libm `fma`, as 20261024.1 did, and that skip
+does not hold the release.
 
     shipyard-ctest --preset x86_64 -R '^fma-cancel$' --output-on-failure
 
