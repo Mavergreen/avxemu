@@ -150,7 +150,8 @@ Mac itself uses Apple's clang and no Recaulk, so run the CI build's own test, fr
 `mavericks-tests` artifact:
 
     gh run download <run-id> -R Mavergreen/avxemu -n mavericks-tests -D avxemu-tests
-    find avxemu-tests -name fma-cancel -type f -perm -u+x -exec {} \;
+    mkdir avxemu-tests/root && tar -xzf avxemu-tests/root.tar.gz -C avxemu-tests/root
+    find avxemu-tests/root -name fma-cancel -type f -exec {} \;
 
 Record the result in the release's notes file, in the words the notes use:
 
