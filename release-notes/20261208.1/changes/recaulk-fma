@@ -1,0 +1,1 @@
+AVXEmu's emulated FMA instructions now return correctly signed zeros when a product and an addend cancel, through Recaulk's fma instead of Mac OS X 10.9's.
