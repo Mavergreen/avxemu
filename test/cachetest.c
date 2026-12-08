@@ -101,6 +101,7 @@ static int child(void) {
 }
 
 static char g_dir[512], g_self[1024];
+static const char *g_home;   /* set: the child gets this HOME and no cache-dir override */
 typedef struct { char fp[17]; size_t pool; int ok; char stat[200]; long built, placed; unsigned long long base; } result;
 
 /* AVXEMU_NATIVE_STATS: "<what>\t<n>". Absent when the trampoline pass found nothing to do. */
@@ -115,7 +116,9 @@ static int run(result *r) {
     if (pid == 0) {
         dup2(pfd[1], 1); dup2(pfd[1], 2); close(pfd[0]);
         unsetenv("AVXEMU_NOCACHE");
-        setenv("AVXEMU_CACHE_DIR", g_dir, 1); setenv("AVXEMU_CACHE_STATS", "1", 1);
+        if (g_home) { unsetenv("AVXEMU_CACHE_DIR"); unsetenv("XDG_CACHE_HOME"); setenv("HOME", g_home, 1); }
+        else setenv("AVXEMU_CACHE_DIR", g_dir, 1);
+        setenv("AVXEMU_CACHE_STATS", "1", 1);
         setenv("AVXEMU_NATIVE_STATS", "1", 1);   /* the same in every launch: part of the key */
         setenv("CACHETEST_CHILD", "1", 1);
         execl(g_self, g_self, (char *)0); _exit(127);
@@ -297,6 +300,23 @@ int main(void) {
     for (int i = 0; i < 8; i++) { int st2; waitpid(kids[i], &st2, 0); all &= WIFEXITED(st2) && WEXITSTATUS(st2) == 0; }
     run(&c);
     expect(all && cache_file(path, sizeof path) == 1 && !strcmp(c.stat, "hit"), "8 simultaneous cold starts: all correct, one good cache");
+
+    /* A throwaway HOME (a test, a CI guest, a sandbox) has none of the cache's parent folders:
+     * avxemu makes each one, so only the first launch there analyses. */
+    char home[600], made[700]; struct stat dir;
+    snprintf(home, sizeof home, "%s/home", g_dir); mkdir(home, 0700);
+#ifdef __APPLE__
+    snprintf(made, sizeof made, "%s/Library/Caches/avxemu", home);
+#else
+    snprintf(made, sizeof made, "%s/.cache/avxemu", home);
+#endif
+    g_home = home;
+    run(&c);
+    expect(!strcmp(c.stat, "miss, written") && c.ok && stat(made, &dir) == 0 && S_ISDIR(dir.st_mode),
+           "a HOME without the cache's parents gets them and the cache");
+    run(&c);
+    expect(!strcmp(c.stat, "hit") && c.ok, "...and the next start there replays it");
+    g_home = 0;
 
     char cmd[600]; snprintf(cmd, sizeof cmd, "rm -rf '%s'", g_dir);
     expect(system(cmd) == 0, "remove test cache");
