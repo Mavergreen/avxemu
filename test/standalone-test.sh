@@ -7,6 +7,8 @@
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "$ROOT/build/msc.sh"
+# platform: the 10.9 VM runs a copy of the repo with no git history, so source-date-epoch.sh has no commit time to take; any fixed time serves
+SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-1700000000}"; export SOURCE_DATE_EPOCH
 T="$(mktemp -d "${TMPDIR:-/tmp}/avxemu-standalone.XXXXXX")"; trap 'rm -rf "$T"' EXIT INT TERM
 fail() { echo "FAIL: $1" >&2; exit 1; }
 eq() { [ "$1" = "$2" ] || fail "$3 (want: $1; got: $2)"; }
