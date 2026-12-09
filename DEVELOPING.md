@@ -309,7 +309,7 @@ holds mnemonic strings for diagnostics.
 | `cachetest.c` | the load-time cache: record, replay, identical result, bad files refused |
 | `nativetest.c`, `minspilltest.c` | the generated native and minimal-spill thunks vs the C emulator |
 
-**The rest:** `packaging/build-pkg.sh` builds the `.pkg` with shipyard, `contrib/` holds scripts
+**The rest:** `packaging/build-standalone.sh` builds the standalone archive and `packaging/build-pkg.sh` derives the `.pkg` from it with shipyard, `contrib/` holds scripts
 for consumers (`extract-libavxemu.sh`), and `.github/workflows/` holds CI.
 
 ## Platform architecture

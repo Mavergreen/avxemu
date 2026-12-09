@@ -1,24 +1,31 @@
 #!/bin/sh
-# platform: host-agnostic
-#   usage: build-pkg.sh BUILD-DIR VERSION OUT.pkg
-#          Stages libavxemu.dylib (byte for byte as built and tested), the docs and the updater under
-#          /usr/local/mavergreen/avxemu, and wraps them in a 10.9.5-floored product archive.
+# platform: host-agnostic -- shipyard's stage_pkg_from_archive.sh, stage_product.sh, build_component_pkg.sh and set_install_floor.sh run on any host
+#   usage: build-pkg.sh BUILD-DIR VERSION OUT.pkg STANDALONE-ARCHIVE
+#          The pkg is derived from the standalone archive build-standalone.sh made for VERSION:
+#          shipyard's stage_pkg_from_archive.sh checks it and stages its tree (the dylib, the
+#          LICENSE and the README) under /usr/local/mavergreen/avxemu. With the manifest and the
+#          updater it is wrapped in a 10.9.5-floored product archive.
 set -eu
-B=${1:?usage: build-pkg.sh BUILD-DIR VERSION OUT.pkg}
-V=${2:?usage: build-pkg.sh BUILD-DIR VERSION OUT.pkg}
-OUT=${3:?usage: build-pkg.sh BUILD-DIR VERSION OUT.pkg}
+U="usage: build-pkg.sh BUILD-DIR VERSION OUT.pkg STANDALONE-ARCHIVE"
+[ $# -eq 4 ] || { echo "$U" >&2; exit 2; }
+B=$1
+V=$2
+OUT=$3
+SA=$4
 REPO=$(cd "$(dirname "$0")/.." && pwd)
+# spec: shipyard scripts/source-date-epoch.sh -- the pkg's mtime is this repo's commit time, wherever the script is run from
+export MAVERICKS_ROOT="${MAVERICKS_ROOT:-$REPO}"
 . "$REPO/build/msc.sh"
 SHIPYARD=$SHIPYARD_SCRIPTS
 [ -f "$B/libavxemu.dylib" ] || { echo "build-pkg: no $B/libavxemu.dylib" >&2; exit 1; }
 [ -d "$B/avxemu-updater.app" ] || { echo "build-pkg: no updater; configure with -DAVXEMU_BUILD_UPDATER=ON" >&2; exit 1; }
+[ "${SA##*/}" = "avxemu-$V-macos-x86_64.tar.gz" ] || { echo "build-pkg: $SA is not avxemu-$V-macos-x86_64.tar.gz" >&2; exit 1; }
+[ -f "$SA" ] || { echo "build-pkg: no standalone archive at $SA" >&2; exit 1; }
 work=$(mktemp -d "${TMPDIR:-/tmp}/avxemu-pkg.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 ROOT=$work/root
-T=$ROOT/usr/local/mavergreen/avxemu
-install -d "$T/lib" "$T/share/doc/avxemu"
-cp -p "$B/libavxemu.dylib" "$T/lib/libavxemu.dylib"
-cp "$REPO/LICENSE" "$REPO/README.md" "$T/share/doc/avxemu/"
+mkdir -p "$ROOT"
+sh "$SHIPYARD/stage_pkg_from_archive.sh" --repo "$REPO" "$SA" "$REPO/packaging/avxemu.standalone-bundled" "$ROOT" >&2
 find "$ROOT" -name '._*' -delete
 sh "$SHIPYARD/stage_product.sh" --stage "$ROOT" --product avxemu --name AVXEmu --version "$V" \
   --scripts-out "$work/scripts" --updater-app "$B/avxemu-updater.app"

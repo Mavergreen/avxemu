@@ -110,15 +110,23 @@ jobs:
       - name: Locate the build
         run: echo "BUILD=${MAVERICKS_BUILD_ROOT:-${TMPDIR:-/tmp}/mm-build}/$(basename "$PWD")-x86_64" >> "$GITHUB_ENV"
 
-      - name: Package the .pkg
-        run: sh packaging/build-pkg.sh "$BUILD" "${{ steps.ver.outputs.ver }}" "$BUILD/dist/avxemu-${{ steps.ver.outputs.ver }}.pkg"
+      # spec: shipyard scripts/stage_pkg_from_archive.sh -- the standalone archive is the primary form; the pkg is derived from it
+      - name: Package the standalone archive
+        run: |
+          set -eu
+          sa="$(sh packaging/build-standalone.sh "$BUILD" "${{ steps.ver.outputs.ver }}" "$BUILD/dist")"
+          [ -f "$sa" ] || { echo "::error::build-standalone.sh did not print an archive path: $sa"; exit 1; }
+          echo "SA=$sa" >> "$GITHUB_ENV"
+
+      - name: Package the .pkg, derived from the archive
+        run: sh packaging/build-pkg.sh "$BUILD" "${{ steps.ver.outputs.ver }}" "$BUILD/dist/avxemu-${{ steps.ver.outputs.ver }}.pkg" "$SA"
 
       - name: Release notes
         run: |
           set -eu
           VER="${{ steps.ver.outputs.ver }}"
           sh "$SHIPYARD_SCRIPTS/release-notes.sh" --tag "$VER" --version "$VER" \
-            --product AVXEmu --min-os 10.9.5 --out "$BUILD/dist/RELEASE_NOTES.md"
+            --product AVXEmu --min-os 10.9.5 --standalone "$SA" --out "$BUILD/dist/RELEASE_NOTES.md"
       - name: Record the declared state in the notes
         if: steps.ver.outputs.publish == 'yes'
         run: |

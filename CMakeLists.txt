@@ -155,4 +155,6 @@ add_test(NAME own-text COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/test/own-text.sh"
 set_tests_properties(own-text PROPERTIES LABELS hermetic SKIP_RETURN_CODE 77 ENVIRONMENT "${AVXEMU_VEX_LEAK_ENV}")
 add_test(NAME publish-ref COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/test/publish-ref-test.sh")
 set_tests_properties(publish-ref PROPERTIES LABELS hermetic)
+add_test(NAME standalone COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/test/standalone-test.sh")
+set_tests_properties(standalone PROPERTIES LABELS hermetic)
 add_subdirectory(test)
