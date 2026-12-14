@@ -1,0 +1,1 @@
+A manual release of avxemu now also counts its own code changes, so it publishes when only the build scripts changed.

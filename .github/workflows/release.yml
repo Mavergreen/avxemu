@@ -44,29 +44,22 @@ jobs:
       - name: Version (YYYYMMDD.N) + publish decision
         id: ver
         env:
-          REPACKAGE: ${{ inputs.repackage }}
           LOCAL_RELEASE: ${{ inputs.repackage }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          mode="$(sh "$SHIPYARD_SCRIPTS/release-mode.sh")"
-          ver="$(sh "$SHIPYARD_SCRIPTS/release-version.sh" --product avxemu --mode "$mode")"
-          pub=no
-          # spec: SKILL.md "Release workflow" -- only a dispatch on main publishes; any other ref builds
-          if [ "$GITHUB_EVENT_NAME:$GITHUB_REF" = workflow_dispatch:refs/heads/main ]; then
-            if [ "$REPACKAGE" = true ]; then
-              pub=yes
-            else
-              digest="$(sh "$SHIPYARD_SCRIPTS/release-state.sh")"
-              answer="$(sh "$SHIPYARD_SCRIPTS/release-needed.sh" --digest "$digest" --version "$ver")"
-              echo "release-needed: $answer"
-              if [ "$answer" = PUBLISH ]; then pub=yes; fi
-            fi
-          fi
+          # spec: shipyard scripts/release-decision.sh -- the one publish decision (QUEUE 272): a declared state no
+          #       release carries, or own code changed since the release carrying it
+          sh "$SHIPYARD_SCRIPTS/release-decision.sh" --product avxemu --repo "$GITHUB_REPOSITORY" > "$RUNNER_TEMP/decision"
+          cat "$RUNNER_TEMP/decision"
+          get() { sed -n "s/^$1=//p" "$RUNNER_TEMP/decision"; }
+          ver="$(get version)"; pub="$(get publish)"; mode="$(get mode)"
+          # spec: shipyard SKILL.md "Release workflow" -- deliberate publish: release-decision.sh decides what and
+          #       whether; only a dispatch publishes, so a push builds and gates without cutting
+          [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || pub=no
           sh "$SHIPYARD_SCRIPTS/check-release-version.sh" --product avxemu --version "$ver" --sha "$GITHUB_SHA" \
             --publishing "$pub" --mode "$mode"
           { echo "ver=$ver"; echo "publish=$pub"; echo "mode=$mode"; } >> "$GITHUB_OUTPUT"
-          echo "version=$ver publish=$pub mode=$mode"
 
   build:
     needs: version-check
