@@ -452,6 +452,17 @@ avxemu_test_exe(bintest SOURCES bintest.c LINK t_decode)
 avxemu_test_exe(patchdiff SOURCES patchdiff.c LINK t_lde)
 avxemu_test_exe(zdecode SOURCES zdecode.c LINK t_lde t_decode)
 avxemu_test_exe(fuzz SOURCES fuzz.c fuzz.S LINK avxemu_core avxemu_asm)
+avxemu_test_exe(corpus-sections SOURCES corpus_sections.c)
+foreach(fixture corpus-mixed corpus-rejected)
+  add_library(${fixture} SHARED fixtures/corpus.S)
+  set_target_properties(${fixture} PROPERTIES LINKER_LANGUAGE C)
+endforeach()
+target_link_options(corpus-mixed PRIVATE -Wl,-segprot,__TEXT.1,rx,rx)
+target_compile_definitions(corpus-rejected PRIVATE ONLY_REJECTED=1)
+add_test(NAME corpus-contract COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/corpus-test.sh"
+  $<TARGET_FILE:patchdiff> $<TARGET_FILE:zdecode> $<TARGET_FILE:corpus-mixed> $<TARGET_FILE:corpus-rejected>)
+set_tests_properties(corpus-contract PROPERTIES LABELS hermetic)
+
 add_test(NAME claude-decode COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/claude-decode.sh"
   $<TARGET_FILE:bintest> $<TARGET_FILE:patchdiff> $<TARGET_FILE:zdecode> "${CMAKE_BINARY_DIR}/claude-decode")
 add_test(NAME claude-hardware COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/claude-hardware.sh"
