@@ -55,6 +55,7 @@ ingredient pin files here requiring that caller; Shipyard owns SDK/Sparkle pins 
 ## Conformance deviations
 
 - build-equivalence-interface:usr/local/mavergreen/avxemu/lib/libavxemu.dylib: built on Linux with clang22 and ld64.lld instead of a macOS runner's Apple clang and ld64, the dylib gains the __TEXT sections __eh_frame and __literals, which ld64 folded elsewhere; its exports, imports, loads, install name and floor are unchanged, and the 10.9 guest's acceptance (43 tests, cachetest included) passes; revisit: when a release built on Linux becomes the comparison's baseline
+- shipyard-cmake-only:test/standalone.sh: The offline contributor test must run with only CMake, Apple tools and a local Recaulk prefix. It deliberately blocks the Shipyard launchers. Release builds still use them.
 - shipyard-cmake-only:test/prepare-linux-ci.sh: Ubuntu-only CI provisioning checks CMake's version before configuration and installs a verified fallback when needed; Shipyard provides no Linux shipyard-cmake executable. The helper rejects other hosts; macOS retains Shipyard's commands.
 - scheme: AVXEmu is its own upstream (no one else's release to repackage), so it versions itself by date as YYYYMMDD.N with no -mavericks.N axis
 
@@ -173,3 +174,7 @@ release is pulled.
 Only when an emulator change is meant to change an op's output, or an op is added. On the
 Intel Mac, run the `*-record` test; it prints the `cp` that adopts the new recording. Commit
 the `.ref` file on its own, saying why it changed.
+
+## Contributor build
+
+- standalone-build: make
