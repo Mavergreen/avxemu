@@ -51,6 +51,7 @@ for obj in "$b/CMakeFiles/avxemu_asm.dir/src/selftest.c.o" \
     if grep -Ex '_fma|___recaulk_fma' "$t/refs"; then exit 1; fi
 done
 "$b/test/fma-cancel"
+sh test/corpus-disassembly-test.sh "$b/test"
 ctest --test-dir "$b" --output-on-failure --no-tests=error -L 'hermetic|replay' --output-junit "$t/required.xml"
 if grep '<skipped' "$t/required.xml"; then echo "Required test skipped" >&2; exit 1; fi
 ctest --test-dir "$b" --output-on-failure -LE 'hermetic|replay'

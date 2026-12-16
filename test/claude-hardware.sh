@@ -11,17 +11,7 @@ feats=$("$probe")
 case " $feats " in *" translated "*) echo "SKIP: translated, not real silicon"; exit 77 ;; esac
 case " $feats " in *" avx2 "*) ;; *) echo "SKIP: this CPU has no AVX2"; exit 77 ;; esac
 mkdir -p "$out"
-otool -l "$CLAUDE_BIN" > "$out/lc.txt"
-info=$(awk '/sectname __text/{t=1} t&&/addr /{a=$2} t&&/offset /{print a, $2; t=0}' "$out/lc.txt")
-vm=$(echo "$info" | awk '{print $1}'); fo=$(echo "$info" | awk '{print $2}')
-[ -n "$vm" ] && [ -n "$fo" ] || { echo "no __text section found in $CLAUDE_BIN"; exit 1; }
-otool -tV "$CLAUDE_BIN" > "$out/dis.txt"
-awk -F'\t' '
-  NR>1 && pc { print prevaddr, prevmnem, $1 }
-  { prevaddr=$1; prevmnem=$2; pc=($2 ~ /^(v|mulx|pdep|pext|bzhi|sarx|shlx|shrx|rorx|andn|bextr|blsi|blsmsk|blsr|tzcnt|lzcnt|movbe)/) }
-' "$out/dis.txt" > "$out/cand.txt"
-[ -s "$out/cand.txt" ] || { echo "no candidate instructions found -- the scan is blind"; exit 1; }
-"$fuzz" "$CLAUDE_BIN" "$out/cand.txt" "$vm" "$fo" > "$out/fuzz.txt"
+sh "$(dirname "$0")/corpus-disassemble.sh" "$fuzz" "$out" > "$out/fuzz.txt"
 grep -E "distinct|runs|mismatch" "$out/fuzz.txt"
-distinct=$(awk -F': ' '/^distinct reg-only insns:/{print $2}' "$out/fuzz.txt")
+distinct=$(awk -F': ' '/^distinct reg-only insns:/{total+=$2} END {print total+0}' "$out/fuzz.txt")
 [ -n "$distinct" ] && [ "$distinct" -gt 0 ] 2>/dev/null || { echo "fuzz found zero distinct register-only instructions -- the scan is blind"; exit 1; }

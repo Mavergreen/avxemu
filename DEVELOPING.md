@@ -105,6 +105,19 @@ Linux uses `ctest --test-dir "$AVXEMU_BUILD_DIR" -L replay`. Feature-guarded har
 report CTest skips when their raw CPU requirements are absent; supplying no `CLAUDE_BIN`
 also skips application-dependent tests. The required `lowcpu` test never skips.
 
+### Checking split Mach-O inputs on macOS
+
+After a standalone build, run `ctest --test-dir obj -R corpus-contract --output-on-failure`.
+The fixtures are thin x86-64 files with `LC_FUNCTION_STARTS`. The tests read them as
+data. Both scanners report rejected functions separately and fail if none were scanned.
+
+With the Command Line Tools, run `sh test/corpus-disassembly-test.sh "$PWD/obj/test"`
+to exercise both optional scripts without a Claude binary. The test uses a recorder
+for the hardware runner. Each executable `__text` section has its own address range
+and file offset. If a section names a different segment from its enclosing one,
+the scripts give `otool` a temporary copy with corrected names. The readers still
+check the original bytes.
+
 ### Linux CI dependencies
 
 The reusable Linux workflow runs GCC and Clang on literal Ubuntu 22.04 and 24.04 runners.
