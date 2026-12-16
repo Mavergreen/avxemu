@@ -37,7 +37,6 @@ reject math.h -DAVXEMU_RECAULK_PREFIX="$t/incomplete"
 mkdir "$t/incomplete/include/recaulk/recaulk"
 touch "$t/incomplete/include/recaulk/math.h" "$t/incomplete/include/recaulk/recaulk/_names_math.h"
 reject librecaulk.a -DAVXEMU_RECAULK_PREFIX="$t/incomplete"
-# Model a compiler that accepts the declarations but ignores the asm name.
 mkdir "$t/incomplete/lib"
 ln -s "$prefix/lib/librecaulk.a" "$t/incomplete/lib/librecaulk.a"
 printf '#include_next <math.h>\n' > "$t/incomplete/include/recaulk/math.h"
