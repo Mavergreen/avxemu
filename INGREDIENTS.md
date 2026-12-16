@@ -174,3 +174,7 @@ release is pulled.
 Only when an emulator change is meant to change an op's output, or an op is added. On the
 Intel Mac, run the `*-record` test; it prints the `cp` that adopts the new recording. Commit
 the `.ref` file on its own, saying why it changed.
+
+## Contributor build
+
+- standalone-build: make

@@ -36,7 +36,7 @@ Sparkle updater. Keep build directories on local temporary storage, outside the 
 
 ## Local Darwin build without Shipyard
 
-Use CMake and CTest 3.25 or newer, Apple command-line tools, and an installed
+Use CMake and CTest 3.25 or newer, Apple command-line tools, and a local
 [Recaulk](https://github.com/Mavergreen/recaulk) tree with
 `include/recaulk/math.h`, `include/recaulk/recaulk/_names_math.h` and an
 x86-64 `lib/librecaulk.a` supporting `RECAULK_NO_CPU_DISPATCH`. This mode
@@ -44,7 +44,21 @@ builds the x86-64 library and runtime tests. Packaging, release checks and
 the updater stay in the family build.
 
 ```sh
-prefix=/absolute/path/to/recaulk
+export AVXEMU_RECAULK_PREFIX="/absolute/path/to/recaulk/out"
+make
+make test
+make clean
+```
+
+Run `make` to stage `out/lib/libavxemu.dylib` and `make test` to run CTest.
+Use `make clean` to remove the two generated directories, `obj/` and
+`out/`. Keep both reserved for this build. The prefix can be the output
+of a plain Recaulk build. No system installation is needed.
+
+For a custom build directory or SDK, use CMake directly:
+
+```sh
+prefix="$AVXEMU_RECAULK_PREFIX"
 b=$(mktemp -d "${TMPDIR:-/tmp}/avxemu-build.XXXXXX")
 cmake -S . -B "$b" -DAVXEMU_STANDALONE=ON -DAVXEMU_RECAULK_PREFIX="$prefix"
 cmake --build "$b"

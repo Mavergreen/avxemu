@@ -72,3 +72,16 @@ if tail -n +2 "$t/loads" | grep -Ev '^[[:space:]]*(@rpath/libavxemu\.dylib |/usr
 mv "$b/libavxemu.dylib" "$t/original.dylib"
 DYLD_LIBRARY_PATH="$t/moved/lib" "$b/test/image-live-linked" shared
 if [ -s "$FORBIDDEN" ]; then cat "$FORBIDDEN"; exit 1; fi
+
+# spec: DEVELOPING.md -- exercise the contributor commands without disturbing an existing local build.
+work="$t/contributor build"
+mkdir "$work"
+cp -R CMakeLists.txt Makefile UPSTREAM_VERSION cmake src test build "$work/"
+cd "$work"
+CMAKE_BUILD_PARALLEL_LEVEL="${JOBS:-2}" /usr/bin/make test
+test -f out/lib/libavxemu.dylib
+obj/test/fma-cancel
+/usr/bin/make clean
+test ! -e obj
+test ! -e out
+if [ -s "$FORBIDDEN" ]; then cat "$FORBIDDEN"; exit 1; fi

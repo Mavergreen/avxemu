@@ -91,6 +91,26 @@ jobs:
           printf '%s\n' "${{ needs.version-check.outputs.ver }}" > VERSION
           { echo "ver=${{ needs.version-check.outputs.ver }}"; echo "publish=${{ needs.version-check.outputs.publish }}"; } >> "$GITHUB_OUTPUT"
 
+      - name: Check contributor build prerequisites and cleanup in isolation
+        run: |
+          set -eu
+          work="$(mktemp -d "$RUNNER_TEMP/contributor build.XXXXXX")"
+          cp Makefile "$work/"
+          cd "$work"
+          mkdir test
+          unset AVXEMU_RECAULK_PREFIX
+          if make test >log 2>&1; then exit 1; fi
+          grep -F AVXEMU_RECAULK_PREFIX log
+          mkdir out
+          touch out/keep
+          if make clean; then exit 1; fi
+          test -f out/keep
+          mv out keep
+          ln -s keep obj
+          if make clean; then exit 1; fi
+          test -L obj
+          test -f keep/keep
+
       - name: Configure (x86_64, pinned 10.9 SDK, with the updater)
         run: shipyard-cmake --preset x86_64 -DAVXEMU_BUILD_UPDATER=ON
 
