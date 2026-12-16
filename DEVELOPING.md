@@ -34,6 +34,45 @@ This installs `lib/libavxemu.so` and documentation, license and provenance under
 on the initial configure to select Clang. Linux builds do not use the Darwin toolchain or
 Sparkle updater. Keep build directories on local temporary storage, outside the source tree.
 
+## Local Darwin build without Shipyard
+
+Use CMake and CTest 3.25 or newer, Apple command-line tools, and an installed
+[Recaulk](https://github.com/Mavergreen/recaulk) tree with
+`include/recaulk/math.h`, `include/recaulk/recaulk/_names_math.h` and an
+x86-64 `lib/librecaulk.a` supporting `RECAULK_NO_CPU_DISPATCH`. This mode
+builds the x86-64 library and runtime tests. Packaging, release checks and
+the updater stay in the family build.
+
+```sh
+prefix=/absolute/path/to/recaulk
+b=$(mktemp -d "${TMPDIR:-/tmp}/avxemu-build.XXXXXX")
+cmake -S . -B "$b" -DAVXEMU_STANDALONE=ON -DAVXEMU_RECAULK_PREFIX="$prefix"
+cmake --build "$b"
+ctest --test-dir "$b" --output-on-failure
+cmake --install "$b" --prefix "$b/stage"
+```
+
+The library is `$b/libavxemu.dylib` and installs as
+`$b/stage/lib/libavxemu.dylib`. To select an SDK explicitly, add
+`-DCMAKE_OSX_SYSROOT=/absolute/path/to/MacOSX10.9.sdk` to the first command
+that runs CMake. On a modern Mac use the same commands with the explicit
+SDK and a compiler and linker that target 10.9. Modern Mac results are
+UNVERIFIED. Run hardware recording on a native x86-64 CPU with the features
+required by each oracle.
+
+For the offline regression test run
+`AVXEMU_RECAULK_PREFIX="$prefix" sh test/standalone.sh`. It disables Shipyard
+discovery, checks bad inputs and generated FMA calls, requires the hermetic
+and replay tests to pass, then loads the relocated installation.
+
+On 10.9.5 with Apple Clang 6.0 and CMake 4.5.0, the regression test passed
+40 hermetic and 4 replay tests with Recaulk 3c62379. Four recording tests
+and three Claude fixtures skipped (`sysctl hw.optional.avx2_0` returned 0,
+`CLAUDE_BIN` was unset). On the same host, `nm -u "$b/softfma-probe.a"`
+reported `___recaulk_fma_software` and `_fmaf`. Compiling the same source
+without `-fno-builtin` produced `_fma` and `_fmaf`, so configure checks the
+generated references. The standalone `fma-cancel` test must exit zero.
+
 ## Which machine runs which tests
 
 Each test carries a label for what it needs. A test whose need is unmet skips.

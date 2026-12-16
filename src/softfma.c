@@ -1,9 +1,5 @@
 /*
  * softfma.c — software FMA + F16C, SSE-only (compile -mno-avx -mno-fma).
- *
- * fma()/fmaf() resolve to libm's software fused-multiply-add (verified to be a
- * libcall, not a hardware vfmadd, and bit-exact vs AVX2 silicon), so this is
- * safe on the target CPU and correctly rounded.
  */
 
 #include "softfma.h"
