@@ -259,9 +259,38 @@ static size_t terminal_padding(const uint8_t *text, size_t begin, size_t end) {
     return end-padding>16?end:padding;
 }
 
+/* A 4-byte table entry at e lies wholly inside a declared JUMP32 span. */
+static int in_table(const uint8_t *data, size_t e) {
+    for (int k = 0; k < 4; k++)
+        if (data[e + k] != LDE_DATA_JUMP32 && data[e + k] != LDE_DATA_JUMP32_START) return 0;
+    return 1;
+}
+/* Mark every declared-table byte that a RIP-relative lea encoding in the
+ * function's non-data bytes points at, and every span's first byte. One span can
+ * hold several tables back to back (Claude Code 2.1.352 declares one of 9944
+ * bytes), so these are where a table may begin and the one before it ends. A
+ * pattern found inside another instruction only ends a table early. */
+static void table_bases(const uint8_t *text, size_t fstart, size_t fend,
+                        const uint8_t *data, uint8_t *bases) {
+    size_t n = fend - fstart;
+    for (size_t i = 0; i < n; i++) if (data[i] == LDE_DATA_JUMP32_START) bases[i] = 1;
+    for (size_t q = 0; q + 7 <= n; q++) {
+        const uint8_t *p = text + fstart + q;
+        if ((p[0] & 0xf8) != 0x48 || p[1] != 0x8d || (p[2] & 0xc7) != 0x05) continue;
+        int k; for (k = 0; k < 7 && !data[q + (size_t)k]; k++) {}
+        if (k < 7) continue;
+        int32_t disp; memcpy(&disp, p + 3, 4);
+        long t = (long)(fstart + q + 7) + disp;
+        if (t < (long)fstart || t >= (long)fend) continue;
+        uint8_t kind = data[(size_t)t - fstart];
+        if (kind == LDE_DATA_JUMP32 || kind == LDE_DATA_JUMP32_START) bases[(size_t)t - fstart] = 1;
+    }
+}
+
 static int rd_map(const uint8_t *text, size_t fstart, size_t fend, size_t readable,
                   uint8_t *code, uint8_t *tgt, int *has_indirect,
-                  lde_trap_lookup traps, int heuristic, const uint8_t *data, const uint8_t *entries) {
+                  lde_trap_lookup traps, int heuristic, const uint8_t *data, const uint8_t *entries,
+                  int tables) {
     if (fstart >= fend || fend > readable) return 0;
     size_t n = fend - fstart;
     if(data && data[0]) return 0;
@@ -279,14 +308,26 @@ static int rd_map(const uint8_t *text, size_t fstart, size_t fend, size_t readab
             code[_x - fstart] = 2; stk[sp++] = _x; } } while (0)
     RD_PUSH(fstart);
     if(entries) for(size_t i=0;i<n;i++) if(entries[i]) RD_PUSH(fstart+i);
+    uint8_t *bases=0;
+    if(tables) {
+        bases=calloc(n,1);
+        if(!bases) { free(stk); return 0; }
+        table_bases(text,fstart,fend,data,bases);
+        for(size_t b=0;b<n;b++) if(bases[b])
+            for(size_t e=b;e+4<=n && in_table(data,e);e+=4) {
+                int32_t entry; memcpy(&entry,text+fstart+e,4);
+                long t=(long)(fstart+b)+entry;
+                if(t>=(long)fstart && t<(long)fend && !data[(size_t)t-fstart]) tgt[(size_t)t-fstart]=1;
+            }
+    }
     while (sp) {
         size_t off = stk[--sp];
         if (off < fstart || off >= fend || code[off - fstart] == 1) continue;
         if (data && data[off-fstart]) { code[off-fstart]=0; continue; }
         if (off>=padding) { code[off-fstart]=0; *has_indirect=1; continue; }
         int zk, o2; int len = x86_len(text + off, text + fend, &zk, &o2);
-        if (len <= 0) { free(stk); return 0; }
-        if(data) for(int j=0;j<len;j++) if(data[off-fstart+(size_t)j]) { free(stk); return 0; }
+        if (len <= 0) { free(stk); free(bases); return 0; }
+        if(data) for(int j=0;j<len;j++) if(data[off-fstart+(size_t)j]) { free(stk); free(bases); return 0; }
         code[off - fstart] = 1;
 
         int32_t disp;
@@ -294,7 +335,18 @@ static int rd_map(const uint8_t *text, size_t fstart, size_t fend, size_t readab
             last_lea = (long)(off + len) + disp;           /* switch-table base (offset space) */
         } else if (is_jmp_indirect(text + off, text + fend)) {
             int resolved = 0;
-            if (heuristic && last_lea >= 0)
+            if (heuristic && tables) {
+                size_t b = last_lea >= (long)fstart && last_lea < (long)fend ? (size_t)(last_lea - (long)fstart) : n;
+                if (b < n && bases[b])
+                    for (size_t e = b; e + 4 <= n && in_table(data, e) && (e == b || !bases[e]); e += 4) {
+                        int32_t entry; memcpy(&entry, text + fstart + e, 4);
+                        long t = last_lea + entry;
+                        if (t < (long)fstart || t >= (long)fend || data[(size_t)t - fstart]) break;
+                        resolved = 1;
+                        tgt[t - fstart] = 1;
+                        if (!code[t - fstart]) RD_PUSH(t);
+                    }
+            } else if (heuristic && last_lea >= 0)
                 for (int i = 0; i < 4096; i++) {           /* resolve 4-byte switch entries */
                     size_t e = (size_t)last_lea + 4 * i;
                     if (e + 4 > readable) break;
@@ -306,6 +358,7 @@ static int rd_map(const uint8_t *text, size_t fstart, size_t fend, size_t readab
                     if (!code[t - fstart]) RD_PUSH(t);
                 }
             if (!resolved) *has_indirect = 1;              /* unknown targets remain */
+            if (tables) last_lea = -1;   /* a later jmp with no lea of its own does not inherit this table */
         }
         int group=indirect_group(text+off,text+off+len);
         if (!heuristic && group>=2 && group<=5) *has_indirect=1;
@@ -315,34 +368,40 @@ static int rd_map(const uint8_t *text, size_t fstart, size_t fend, size_t readab
         if (term && len == 2 && text[off] == 0x0f && text[off + 1] == 0x0b &&
             traps && traps((uintptr_t)(text + off))) term = 0;
         if (t >= (long)fstart && (size_t)t < fend) {
-            if(data && data[(size_t)t-fstart]) { free(stk); return 0; }
+            if(data && data[(size_t)t-fstart]) { free(stk); free(bases); return 0; }
             tgt[t - fstart] = 1;
             if (!code[t - fstart]) RD_PUSH(t);
         }
         if (!term) { size_t fa = off + len; if (fa < fend && !code[fa - fstart]) RD_PUSH(fa); }
     }
     #undef RD_PUSH
-    free(stk);
+    free(stk); free(bases);
     return 1;
 }
 
 int lde_rd_map_traps(const uint8_t *text, size_t begin, size_t end, size_t readable,
                      uint8_t *code, uint8_t *targets, int *has_indirect,
                      lde_trap_lookup traps) {
-    return rd_map(text,begin,end,readable,code,targets,has_indirect,traps,1,0,0);
+    return rd_map(text,begin,end,readable,code,targets,has_indirect,traps,1,0,0,0);
 }
 int lde_rd_map_direct(const uint8_t *text, size_t begin, size_t end, size_t readable,
                       uint8_t *code, uint8_t *targets, int *has_indirect,
                       lde_trap_lookup traps, const uint8_t *data) {
-    return rd_map(text,begin,end,readable,code,targets,has_indirect,traps,0,data,0);
+    return rd_map(text,begin,end,readable,code,targets,has_indirect,traps,0,data,0,0);
 }
 
 int lde_rd_map_direct_roots(const uint8_t *text, size_t begin, size_t end, size_t readable,
     uint8_t *code, uint8_t *targets, int *has_indirect, lde_trap_lookup traps,
     const uint8_t *data, const uint8_t *entries) {
-    return rd_map(text,begin,end,readable,code,targets,has_indirect,traps,0,data,entries);
+    return rd_map(text,begin,end,readable,code,targets,has_indirect,traps,0,data,entries,0);
 }
 
+int lde_rd_map_tables(const uint8_t *text, size_t begin, size_t end, size_t readable,
+                      uint8_t *code, uint8_t *targets, int *has_indirect,
+                      lde_trap_lookup traps, const uint8_t *data) {
+    if(!data) return 0;
+    return rd_map(text,begin,end,readable,code,targets,has_indirect,traps,1,data,0,1);
+}
 int lde_rd_map(const uint8_t *text, size_t begin, size_t end, size_t readable,
                uint8_t *code, uint8_t *targets, int *has_indirect) {
     return lde_rd_map_traps(text, begin, end, readable, code, targets, has_indirect, 0);
@@ -360,7 +419,7 @@ static long scan_sites(const uint8_t *text, size_t begin, size_t end,
         code = calloc(n, 1); targets = calloc(n, 1);
         if (!code || !targets ||
             !rd_map(text, begin, end, readable, code, targets, &indirect, traps,1,
-                    excluded?excluded+begin:0,0)) {
+                    excluded?excluded+begin:0,0,0)) {
             free(code); free(targets); return -1;
         }
     }

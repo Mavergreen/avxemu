@@ -1,0 +1,1 @@
+Claude Code no longer crashes with a segmentation fault while reading streamed JSON on a Mac without AVX2.

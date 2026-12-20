@@ -490,3 +490,8 @@ set_tests_properties(vex-leak-replay PROPERTIES LABELS hermetic SKIP_RETURN_CODE
 # its own; its own launch must not use one either.
 get_property(_avxemu_tests DIRECTORY PROPERTY TESTS)
 set_property(TEST ${_avxemu_tests} APPEND PROPERTY ENVIRONMENT AVXEMU_NOCACHE=1)
+
+avxemu_test_exe(table-bounds SOURCES table_bounds.c LINK avxemu_core avxemu_asm)
+target_compile_options(table-bounds PRIVATE -UNDEBUG)
+add_test(NAME table-bounds COMMAND $<TARGET_FILE:table-bounds>)
+set_tests_properties(table-bounds PROPERTIES LABELS hermetic ENVIRONMENT "AVXEMU_DISABLE=1")

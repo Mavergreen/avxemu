@@ -100,5 +100,16 @@ int lde_rd_map_traps(const uint8_t *text, size_t fstart, size_t fend, size_t rea
                      lde_trap_lookup traps);
 int lde_rd_map(const uint8_t *text, size_t fstart, size_t fend, size_t readable,
                uint8_t *code, uint8_t *tgt, int *has_indirect);
+/* Kinds in a data[fend-fstart] map; every nonzero byte is non-code. A JUMP32 span
+ * is a table of 4-byte entries relative to its first byte (LDE_DATA_JUMP32_START). */
+enum { LDE_DATA_OPAQUE = 1, LDE_DATA_JUMP32 = 2, LDE_DATA_JUMP32_START = 3 };
+/* The heuristic map, with switch tables taken only from data: every declared
+ * table's entries become code roots and branch targets, and an indirect jmp is
+ * resolved only when the preceding RIP-relative lea names a declared table's first
+ * byte. Bytes guessed to be a table once became instruction starts inside real
+ * instructions, and trampolines written there corrupted them. */
+int lde_rd_map_tables(const uint8_t *text, size_t fstart, size_t fend, size_t readable,
+                      uint8_t *code, uint8_t *tgt, int *has_indirect,
+                      lde_trap_lookup traps, const uint8_t *data);
 
 #endif /* AVXEMU_LDE_H */

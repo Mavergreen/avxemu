@@ -2090,6 +2090,22 @@ void avxemu_patch_safe_test_region(uint8_t *base, size_t size) {
  * a run of physically-consecutive ones always falls through to real code — the
  * resume point is safe in both modes.
  */
+/* The function's declared non-code bytes, by kind (lde.h), or NULL if out of memory. */
+static uint8_t *function_data_map(const avxemu_image *image, const avxemu_function *f) {
+    size_t n=f->end-f->begin;
+    uint8_t *data=calloc(n,1);
+    if(!data) return 0;
+    for(size_t i=0;i<image->ndata;i++) {
+        const avxemu_data_span *d=&image->data[i];
+        if(d->range!=f->range || d->end<=f->begin || d->begin>=f->end) continue;
+        size_t begin=d->begin>f->begin?d->begin:f->begin, end=d->end<f->end?d->end:f->end;
+        int table=d->kind==AVXEMU_DATA_JUMP32;
+        memset(data+begin-f->begin,table?LDE_DATA_JUMP32:LDE_DATA_OPAQUE,end-begin);
+        if(table && begin==d->begin) data[begin-f->begin]=LDE_DATA_JUMP32_START;
+    }
+    return data;
+}
+
 static long scan_function(const avxemu_image *image, size_t fi, const avxemu_scan *scan) {
     const avxemu_function *f=&image->functions[fi];
     const avxemu_code_range *range=&image->ranges[f->range];
@@ -2129,8 +2145,12 @@ static long scan_function(const avxemu_image *image, size_t fi, const avxemu_sca
             const avxemu_scan_map *map=avxemu_scan_function(scan,fi);
             memcpy(code,map->code,n);memcpy(tgt,map->targets,n);
             has_indirect=map->indirect;mapped=1;
-        } else if(code) mapped=lde_rd_map_traps(text,fstart,fend,readable,code,tgt,
-            &has_indirect,avxemu_cpuid_trap);
+        } else if(code) {
+            uint8_t *data=function_data_map(image,f);
+            mapped=data && lde_rd_map_tables(text,fstart,fend,readable,code,tgt,
+                &has_indirect,avxemu_cpuid_trap,data);
+            free(data);
+        }
         if (mapped) {
             size_t off = 0;
             while (off < n) {
