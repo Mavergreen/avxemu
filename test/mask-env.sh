@@ -1,5 +1,5 @@
 #!/bin/sh
-# platform: Mac OS X 10.9 env has no -u; keep the signal-mask tests' inputs fixed.
+# platform: host-agnostic -- Mac OS X 10.9 env has no -u; keep signal-mask test inputs fixed.
 set -eu
 unset AVXEMU_FORCEPATCH AVXEMU_FORCETRAMP AVXEMU_SELFTEST \
   AVXEMU_FAKE_CPUID AVXEMU_CPUID_SET AVXEMU_CPUID_CLR \
