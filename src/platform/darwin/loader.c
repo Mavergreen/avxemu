@@ -2,6 +2,7 @@
 #include "platform/loader.h"
 #include "platform/darwin/image.h"
 #include <errno.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -30,7 +31,7 @@ typedef int (*sigaction_fn)(int, const struct sigaction *, struct sigaction *);
 static void *real_sym(const char *img, const char *name){
     for (uint32_t i = 0; i < _dyld_image_count(); i++) {
         const char *nm = _dyld_get_image_name(i);
-        if (!nm || !strstr(nm, img)) continue;
+        if (!nm || strcmp(nm, img)) continue;
         const struct mach_header_64 *mh = (const struct mach_header_64 *)_dyld_get_image_header(i);
         if (!mh || mh->magic != MH_MAGIC_64) continue;
         intptr_t slide = _dyld_get_image_vmaddr_slide(i);
@@ -50,6 +51,7 @@ static void *real_sym(const char *img, const char *name){
         const struct nlist_64 *syms = (const struct nlist_64 *)(le_vm + slide + (symoff - le_off));
         const char *strs = (const char *)(le_vm + slide + (stroff - le_off));
         for (uint32_t s = 0; s < nsyms; s++) {
+            if ((syms[s].n_type & (N_STAB | N_TYPE)) != N_SECT) continue;
             if (syms[s].n_un.n_strx == 0 || syms[s].n_value == 0) continue;
             if (!strcmp(strs + syms[s].n_un.n_strx, name)) return (void *)(syms[s].n_value + slide);
         }
@@ -57,11 +59,17 @@ static void *real_sym(const char *img, const char *name){
     return 0;
 }
 
+typedef int (*mask_fn)(int, const sigset_t *, sigset_t *);
+static mask_fn genuine_sigprocmask, genuine_pthread_sigmask;
 static sigaction_fn genuine_sigaction;
 int avxemu_loader_resolve(void) {
     if (__sync_val_compare_and_swap(&genuine_sigaction,0,0)) return 1;
-    sigaction_fn resolved=(sigaction_fn)real_sym("libsystem_c.dylib", "_sigaction");
+    sigaction_fn resolved=(sigaction_fn)real_sym("/usr/lib/system/libsystem_c.dylib", "_sigaction");
     if (!resolved) return 0;
+    mask_fn process = (mask_fn)real_sym("/usr/lib/system/libsystem_kernel.dylib", "_sigprocmask");
+    mask_fn thread = (mask_fn)real_sym("/usr/lib/system/libsystem_pthread.dylib", "_pthread_sigmask");
+    if (process) __sync_bool_compare_and_swap(&genuine_sigprocmask, 0, process);
+    if (thread) __sync_bool_compare_and_swap(&genuine_pthread_sigmask, 0, thread);
     __sync_bool_compare_and_swap(&genuine_sigaction,0,resolved);
     return 1;
 }
@@ -75,7 +83,31 @@ __attribute__((used)) static const struct { const void *r, *o; }
   _interpose_sigaction __attribute__((section("__DATA,__interpose"))) =
     { (const void*)avxemu_sigaction, (const void*)sigaction },
   _interpose_signal __attribute__((section("__DATA,__interpose"))) =
-    { (const void*)avxemu_signal, (const void*)signal };
+    { (const void*)avxemu_signal, (const void*)signal },
+  _interpose_sigprocmask __attribute__((section("__DATA,__interpose"))) =
+    { (const void*)avxemu_sigprocmask, (const void*)sigprocmask },
+  _interpose_pthread_sigmask __attribute__((section("__DATA,__interpose"))) =
+    { (const void*)avxemu_pthread_sigmask, (const void*)pthread_sigmask };
+
+/* Before constructors, or if inert with an unavailable symbol table, use
+ * our own original imports. Never enumerate images from a mask call. */
+int avxemu_real_sigprocmask(int how, const sigset_t *set, sigset_t *old) {
+    mask_fn fn = __atomic_load_n(&genuine_sigprocmask, __ATOMIC_ACQUIRE);
+    if (!fn) fn = (mask_fn)_interpose_sigprocmask.o;
+    return fn(how, set, old);
+}
+int avxemu_real_pthread_sigmask(int how, const sigset_t *set, sigset_t *old) {
+    mask_fn fn = __atomic_load_n(&genuine_pthread_sigmask, __ATOMIC_ACQUIRE);
+    if (!fn) fn = (mask_fn)_interpose_pthread_sigmask.o;
+    return fn(how, set, old);
+}
+
+int avxemu_sigprocmask(int how, const sigset_t *set, sigset_t *old) {
+    return avxemu_real_sigprocmask(how, set, old);
+}
+int avxemu_pthread_sigmask(int how, const sigset_t *set, sigset_t *old) {
+    return avxemu_real_pthread_sigmask(how, set, old);
+}
 
 /*
  * Fallback interposition, for when dyld won't do it for us.
@@ -90,7 +122,7 @@ __attribute__((used)) static const struct { const void *r, *o; }
  *
  * So produce dyld's end state by hand. For each image, walk the lazy and
  * non-lazy symbol pointer sections through the indirect symbol table and
- * repoint the sigaction/signal slots at ours. Idempotent, so it costs nothing
+ * repoint the signal and mask slots at ours. Idempotent, so it costs nothing
  * when dyld did interpose — those slots already hold our addresses and are
  * skipped. AVXEMU_NO_REBIND=1 opts out.
  *
@@ -191,12 +223,16 @@ static void avxemu_rebind_image(const struct mach_header *mhp, intptr_t slide) {
         break;
     }
     avxemu_rebind_count += rebind_sym_in_image(mh, slide, "_sigaction", (const void *)avxemu_sigaction);
+    avxemu_rebind_count += rebind_sym_in_image(mh, slide, "_sigprocmask", (const void *)avxemu_sigprocmask);
+    avxemu_rebind_count += rebind_sym_in_image(mh, slide, "_pthread_sigmask", (const void *)avxemu_pthread_sigmask);
     avxemu_rebind_count += rebind_sym_in_image(mh, slide, "_signal",    (const void *)avxemu_signal);
 }
 
 
 int avxemu_loader_init(void) {
-    if (!avxemu_loader_resolve()) return 0;
+    if (!avxemu_loader_resolve() ||
+        !__atomic_load_n(&genuine_sigprocmask, __ATOMIC_ACQUIRE) ||
+        !__atomic_load_n(&genuine_pthread_sigmask, __ATOMIC_ACQUIRE)) return 0;
     static int initialized;
     if (!initialized) {
         initialized=1;

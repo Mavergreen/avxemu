@@ -8,6 +8,12 @@ int avxemu_loader_resolve(void);
 /* Resolve genuine functions and prepare interposition before owning signals. */
 int avxemu_loader_init(void);
 int avxemu_real_sigaction(int sig, const struct sigaction *act, struct sigaction *old);
+#ifdef __APPLE__
+int avxemu_real_sigprocmask(int how, const sigset_t *set, sigset_t *old);
+int avxemu_real_pthread_sigmask(int how, const sigset_t *set, sigset_t *old);
+int avxemu_sigprocmask(int how, const sigset_t *set, sigset_t *old);
+int avxemu_pthread_sigmask(int how, const sigset_t *set, sigset_t *old);
+#endif
 int avxemu_sigaction(int sig, const struct sigaction *act, struct sigaction *old);
 void (*avxemu_signal(int sig, void (*handler)(int)))(int);
 #endif

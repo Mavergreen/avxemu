@@ -341,6 +341,54 @@ target_link_libraries(linkhook PRIVATE avxemu)
 # otherwise stay inert (inerttest) and there would be no rebind to test.
 add_test(NAME linkhook COMMAND env AVXEMU_FORCEPATCH=1 $<TARGET_FILE:linkhook>)
 if(APPLE)
+  avxemu_test_exe(mask-contract-native SOURCES mask_contract.c)
+  avxemu_test_exe(mask-contract SOURCES mask_contract.c)
+  target_compile_definitions(mask-contract PRIVATE MASK_LINKED)
+  target_link_libraries(mask-contract PRIVATE avxemu)
+  avxemu_test_exe(mask-missing SOURCES mask_contract.c LINK avxemu_core avxemu_asm)
+  target_compile_definitions(mask-missing PRIVATE MASK_LINKED MASK_MISSING)
+
+  add_test(NAME mask-contract-native COMMAND mask-contract-native)
+  set(mask_clean env -u AVXEMU_FORCEPATCH -u AVXEMU_FORCETRAMP -u AVXEMU_SELFTEST
+    -u AVXEMU_FAKE_CPUID -u AVXEMU_CPUID_SET -u AVXEMU_CPUID_CLR
+    -u AVXEMU_DISABLE -u AVXEMU_ASSUME_CAPABLE)
+  foreach(mode disabled capable)
+    if(mode STREQUAL disabled)
+      set(inert AVXEMU_DISABLE=1)
+    else()
+      set(inert AVXEMU_ASSUME_CAPABLE=1)
+    endif()
+    add_test(NAME mask-contract-${mode} COMMAND ${mask_clean} ${inert} sh -ec [=[
+      native=$("$1")
+      compare() {
+        for mode in "" wrapper real; do
+          actual=$("$1" $mode)
+          test "$native" = "$actual" || { echo "$1 $mode: $actual vs $native"; exit 1; }
+        done
+      }
+      compare "$2"
+      unset MASK_MISSING_KERNEL
+      compare "$3"
+      MASK_MISSING_KERNEL=1 compare "$3"
+      actual=$(DYLD_INSERT_LIBRARIES="$4" "$1")
+      test "$native" = "$actual"
+    ]=] sh $<TARGET_FILE:mask-contract-native> $<TARGET_FILE:mask-contract>
+      $<TARGET_FILE:mask-missing> $<TARGET_FILE:avxemu>)
+  endforeach()
+  add_test(NAME mask-contract-missing COMMAND ${mask_clean} AVXEMU_FORCEPATCH=1 sh -c [=[
+    check_failure() {
+      output=$("$1" 2>&1)
+      rc=$?
+      echo "$output"
+      test "$rc" = 127 && echo "$output" | grep -q 'cannot initialize platform services'
+    }
+    unset MASK_MISSING_KERNEL
+    check_failure "$1" || exit 1
+    MASK_MISSING_KERNEL=1 check_failure "$1"
+  ]=] sh $<TARGET_FILE:mask-missing>)
+  set_tests_properties(mask-contract-native mask-contract-disabled mask-contract-capable
+    mask-contract-missing PROPERTIES LABELS hermetic TIMEOUT 15)
+
   add_test(NAME linkhook-no-rebind COMMAND env AVXEMU_FORCEPATCH=1 AVXEMU_NO_REBIND=1 $<TARGET_FILE:linkhook>)
 endif()
 

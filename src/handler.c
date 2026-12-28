@@ -33,6 +33,13 @@
 #include "platform/loader.h"
 #include "platform/memory.h"
 
+/* Handler and policy masks must bypass application interposition. */
+#ifdef __APPLE__
+#define internal_sigmask avxemu_real_pthread_sigmask
+#else
+#define internal_sigmask pthread_sigmask
+#endif
+
 
 /*
  * Fault-driven relocation trigger (Task C). A 4-byte isolated scalar BMI op that
@@ -65,13 +72,13 @@ static volatile int g_reloc_lock;
 
 static void reloc_lock(sigset_t *saved) {
     sigset_t all; sigfillset(&all);
-    pthread_sigmask(SIG_BLOCK, &all, saved);
+    internal_sigmask(SIG_BLOCK, &all, saved);
     while (__sync_lock_test_and_set(&g_reloc_lock, 1))
         while (g_reloc_lock) __asm__ volatile("pause");
 }
 static void reloc_unlock(const sigset_t *saved) {
     __sync_lock_release(&g_reloc_lock);
-    pthread_sigmask(SIG_SETMASK, saved, 0);
+    internal_sigmask(SIG_SETMASK, saved, 0);
 }
 
 extern int avxemu_reloc_prepare(uint8_t *site, uint8_t **resume);
@@ -340,7 +347,7 @@ static void policy_process(void) {
 }
 static void policy_enter(sigset_t *saved) {
     sigset_t all; sigfillset(&all);
-    pthread_sigmask(SIG_BLOCK,&all,saved);
+    internal_sigmask(SIG_BLOCK,&all,saved);
     policy_process();
     while(__sync_lock_test_and_set(&g_policy_lock,1))
         while(g_policy_lock) __asm__ volatile("pause");
@@ -348,7 +355,7 @@ static void policy_enter(sigset_t *saved) {
 static void policy_leave(const sigset_t *saved) {
     int error=errno;
     __sync_lock_release(&g_policy_lock);
-    pthread_sigmask(SIG_SETMASK,saved,0);
+    internal_sigmask(SIG_SETMASK,saved,0);
     errno=error;
 }
 static int policy_owned(int sig) {
@@ -391,7 +398,7 @@ static void chain_action(int sig, siginfo_t *info, void *uctx, policy_slot *slot
          * restoring it and delivering this already-claimed fatal signal. */
         avxemu_real_sigaction(sig,&app,0);
         sigset_t unblock; sigemptyset(&unblock); sigaddset(&unblock,sig);
-        pthread_sigmask(SIG_UNBLOCK,&unblock,0);
+        internal_sigmask(SIG_UNBLOCK,&unblock,0);
         raise(sig);
         policy_leave(&saved);
         return;
@@ -555,11 +562,11 @@ static void on_sigill(int sig, siginfo_t *info, void *uctx) {
     if (bus_blocked<0 || segv_blocked<0) { chain(sig,info,uctx); return; }
     if (!bus_blocked) sigaddset(&operand_unblock,SIGBUS);
     if (!segv_blocked) sigaddset(&operand_unblock,SIGSEGV);
-    if (pthread_sigmask(SIG_UNBLOCK,&operand_unblock,&handler_mask)) {
+    if (internal_sigmask(SIG_UNBLOCK,&operand_unblock,&handler_mask)) {
         chain(sig,info,uctx); return;
     }
     int emulated=avxemu_emulate(&d,&rf);
-    pthread_sigmask(SIG_SETMASK,&handler_mask,0);
+    internal_sigmask(SIG_SETMASK,&handler_mask,0);
     if (!emulated) { chain(sig, info, uctx); return; }
 
     /* A prepared site resumes at its out-of-line tail: the following bytes
