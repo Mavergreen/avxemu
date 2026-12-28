@@ -1,0 +1,1 @@
+AVXEmu keeps the illegal-instruction signal deliverable when applications block signals, allowing unsupported instructions to continue through its emulator on Mac OS X 10.9.
