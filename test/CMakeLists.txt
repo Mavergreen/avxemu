@@ -349,9 +349,7 @@ if(APPLE)
   target_compile_definitions(mask-missing PRIVATE MASK_LINKED MASK_MISSING)
 
   add_test(NAME mask-contract-native COMMAND mask-contract-native)
-  set(mask_clean env -u AVXEMU_FORCEPATCH -u AVXEMU_FORCETRAMP -u AVXEMU_SELFTEST
-    -u AVXEMU_FAKE_CPUID -u AVXEMU_CPUID_SET -u AVXEMU_CPUID_CLR
-    -u AVXEMU_DISABLE -u AVXEMU_ASSUME_CAPABLE)
+  set(mask_clean sh "${CMAKE_CURRENT_SOURCE_DIR}/mask-env.sh" AVXEMU_NOCACHE=1)
   foreach(mode disabled capable)
     if(mode STREQUAL disabled)
       set(inert AVXEMU_DISABLE=1)
@@ -405,7 +403,7 @@ if(APPLE)
     avxemu_link_recaulk(mask-failure avxemu_core)
   endif()
 
-  set(mask_env ${mask_clean} -u AVXEMU_NO_REBIND -u AVXEMU_RELOC AVXEMU_NOCACHE=1)
+  set(mask_env ${mask_clean})
   set(mask_forced ${mask_env} AVXEMU_FORCEPATCH=1)
   set(mask_supervised ${mask_forced} AVXEMU_RELOC=0 $<TARGET_FILE:mask-parent>)
   add_test(NAME mask-contract-watchdog COMMAND mask-parent --selftest)
