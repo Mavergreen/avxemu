@@ -389,6 +389,46 @@ if(APPLE)
   set_tests_properties(mask-contract-native mask-contract-disabled mask-contract-capable
     mask-contract-missing PROPERTIES LABELS hermetic TIMEOUT 15)
 
+  avxemu_test_exe(mask-parent SOURCES mask_parent.c)
+  avxemu_test_exe(mask-active SOURCES mask_active.c mask_site.S)
+  avxemu_test_exe(mask-reference SOURCES mask_active.c mask_site.S)
+  target_link_libraries(mask-active PRIVATE avxemu)
+  add_library(mask-plugin MODULE mask_plugin.c)
+  add_dependencies(mask-active mask-plugin)
+
+  # The fixture supplies its own loader translation unit. Pull the remaining
+  # runtime from an archive so the production loader object stays out.
+  add_library(mask-runtime STATIC $<TARGET_OBJECTS:avxemu_core> $<TARGET_OBJECTS:avxemu_asm>)
+  avxemu_test_exe(mask-failure SOURCES mask_failure.c)
+  target_link_libraries(mask-failure PRIVATE mask-runtime)
+  if(AVXEMU_STANDALONE)
+    avxemu_link_recaulk(mask-failure avxemu_core)
+  endif()
+
+  set(mask_env ${mask_clean} -u AVXEMU_NO_REBIND -u AVXEMU_RELOC AVXEMU_NOCACHE=1)
+  set(mask_forced ${mask_env} AVXEMU_FORCEPATCH=1)
+  set(mask_supervised ${mask_forced} AVXEMU_RELOC=0 $<TARGET_FILE:mask-parent>)
+  add_test(NAME mask-contract-watchdog COMMAND mask-parent --selftest)
+  add_test(NAME mask-contract-inherited COMMAND ${mask_supervised} $<TARGET_FILE:mask-active> inherited)
+  add_test(NAME mask-contract-active COMMAND ${mask_supervised} --clean $<TARGET_FILE:mask-active> active)
+  add_test(NAME mask-contract-late COMMAND ${mask_supervised} --clean $<TARGET_FILE:mask-active> $<TARGET_FILE:mask-plugin>)
+  add_test(NAME mask-contract-reloc COMMAND ${mask_forced} $<TARGET_FILE:mask-parent> $<TARGET_FILE:mask-active> active)
+  add_test(NAME mask-contract-errors COMMAND ${mask_forced} sh -ec [=[
+    native=$("$1" --clean "$2" errors)
+    actual=$("$1" --clean "$3" errors)
+    echo "$actual"
+    test "$native" = "$actual" || { echo "native: $native"; exit 1; }
+  ]=] sh $<TARGET_FILE:mask-parent> $<TARGET_FILE:mask-reference> $<TARGET_FILE:mask-active>)
+  add_test(NAME mask-contract-failure COMMAND ${mask_env} AVXEMU_ASSUME_CAPABLE=1 sh -c [=[
+    output=$("$1" "$2" 2>&1)
+    rc=$?
+    echo "$output"
+    test "$rc" = 127 && echo "$output" | grep -q 'failed to unblock SIGILL'
+  ]=] sh $<TARGET_FILE:mask-parent> $<TARGET_FILE:mask-failure>)
+  set_tests_properties(mask-contract-watchdog mask-contract-inherited mask-contract-active
+    mask-contract-late mask-contract-reloc mask-contract-errors mask-contract-failure
+    PROPERTIES LABELS hermetic TIMEOUT 20)
+
   add_test(NAME linkhook-no-rebind COMMAND env AVXEMU_FORCEPATCH=1 AVXEMU_NO_REBIND=1 $<TARGET_FILE:linkhook>)
 endif()
 

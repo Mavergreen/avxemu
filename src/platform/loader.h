@@ -9,6 +9,7 @@ int avxemu_loader_resolve(void);
 int avxemu_loader_init(void);
 int avxemu_real_sigaction(int sig, const struct sigaction *act, struct sigaction *old);
 #ifdef __APPLE__
+int avxemu_activate_mask_guard(void);
 int avxemu_real_sigprocmask(int how, const sigset_t *set, sigset_t *old);
 int avxemu_real_pthread_sigmask(int how, const sigset_t *set, sigset_t *old);
 int avxemu_sigprocmask(int how, const sigset_t *set, sigset_t *old);

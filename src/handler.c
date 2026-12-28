@@ -673,6 +673,13 @@ static void avxemu_install(void) {
         _exit(127);
     }
 
+#ifdef __APPLE__
+    if (avxemu_activate_mask_guard() != 0) {
+        emit("avxemu: failed to unblock SIGILL\n");
+        _exit(127);
+    }
+#endif
+
     /* Fault-driven relocation is on by default; AVXEMU_RELOC=0 disables it so the
      * A/B harness can compare emulate-only vs relocate. */
     { const char *r = getenv("AVXEMU_RELOC"); if (r) g_reloc_enabled = (r[0] != '0'); }

@@ -217,7 +217,7 @@ faulting address.
 |---|---|
 | `AVXEMU_SELFTEST=1` | check trap → decode → emulate → writeback on this CPU, then exit |
 | `AVXEMU_DISABLE=1` | bypass the emulator entirely |
-| `AVXEMU_NO_REBIND=1` | when linked rather than inserted, skip rebinding `sigaction`/`signal` |
+| `AVXEMU_NO_REBIND=1` | when linked rather than inserted, skip rebinding signal and mask functions |
 | `AVXEMU_NOCACHE=1` | analyse at every launch: neither read nor write the load-time cache |
 | `AVXEMU_CACHE_DIR=<dir>` | override the platform cache directory with an absolute path (Darwin: `~/Library/Caches/avxemu`; Linux: absolute `$XDG_CACHE_HOME/avxemu`, otherwise `$HOME/.cache/avxemu`) |
 | `AVXEMU_CACHE_STATS=1` | report whether this launch hit, missed or refused the cache |
@@ -269,12 +269,26 @@ replacing it. The real `sigaction` is found by parsing `libsystem_c.dylib`'s sym
 because interposition breaks `dlsym` on Darwin. Linux resolves the next loader definition
 and uses ELF symbol interposition for preload and retained direct linkage.
 
+**Keeping SIGILL deliverable on Darwin.** Activate avxemu during single-threaded startup,
+before starting workers. After taking ownership of SIGILL and before rewriting instructions,
+avxemu unblocks SIGILL on the installing thread. Through interposed or rebound application
+imports of `sigprocmask` and `pthread_sigmask`, active avxemu removes only SIGILL from
+`SIG_BLOCK` and `SIG_SETMASK` requests. Queries report the actual mask. `SIG_BLOCK` leaves
+existing blocks in place. Inert configurations and Linux retain native mask behavior.
+
+Handler entry still applies the normal signal mask, including automatic blocking. Code that
+needs emulation while SIGILL is blocked can stall, including in a handler or in a thread
+created with that mask. Late activation cannot repair blocked peer threads. Raw system calls,
+saved contexts, cached genuine function pointers and imports missed by interposition or
+rebinding can bypass this protection. Recaulk must still restore each caller's mask correctly
+for other signals and for processes running without avxemu.
+
 **Two ways to load it:**
 
 - **Inserted:** `DYLD_INSERT_LIBRARIES`. No setup, but every child process inherits it.
 - **Linked:** `change_dylib -insert` (see [Drydock](https://github.com/Mavergreen/drydock)), so
   dyld initializes it before every other dependency. On this path avxemu does dyld's
-  interposition itself, by rebinding each loaded image's `sigaction`/`signal` pointers.
+  interposition itself, by rebinding the signal and mask imports of eligible application images.
 
 Mavericks Forever's `claude` wrapper inserted it only when
 `sysctl machdep.cpu.leaf7_features` showed no AVX2. That is a good pattern for any integrator.

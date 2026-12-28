@@ -1,5 +1,6 @@
 #define _XOPEN_SOURCE 700
 #include "platform/loader.h"
+#include "platform/memory.h"
 #include "platform/darwin/image.h"
 #include <errno.h>
 #include <pthread.h>
@@ -102,11 +103,44 @@ int avxemu_real_pthread_sigmask(int how, const sigset_t *set, sigset_t *old) {
     return fn(how, set, old);
 }
 
+/* Signal handlers may call the wrappers. Keep publication independent of
+ * policy locking, which itself changes the calling thread's mask. */
+static int mask_guard_active;
+_Static_assert(__atomic_always_lock_free(sizeof mask_guard_active, 0),
+               "mask guard must be lock-free");
+
+int avxemu_activate_mask_guard(void) {
+    sigset_t ill;
+    sigemptyset(&ill);
+    sigaddset(&ill, SIGILL);
+    int error = avxemu_real_pthread_sigmask(SIG_UNBLOCK, &ill, NULL);
+    if (!error) __atomic_store_n(&mask_guard_active, 1, __ATOMIC_RELEASE);
+    return error;
+}
+
+static int application_mask(mask_fn call, int how, const sigset_t *set, sigset_t *old) {
+    if (!set || (how != SIG_BLOCK && how != SIG_SETMASK) ||
+        !__atomic_load_n(&mask_guard_active, __ATOMIC_ACQUIRE))
+        return call(how, set, old);
+
+    /* An unreadable caller address must produce an error without faulting
+     * here or retrying a possibly changed input without the filter. */
+    int saved = errno;
+    sigset_t filtered;
+    if (avxemu_memory_read(&filtered, (uintptr_t)set, sizeof filtered) != sizeof filtered) {
+        errno = EFAULT;
+        return call == avxemu_real_pthread_sigmask ? EFAULT : -1;
+    }
+    sigdelset(&filtered, SIGILL);
+    errno = saved;
+    return call(how, &filtered, old);
+}
+
 int avxemu_sigprocmask(int how, const sigset_t *set, sigset_t *old) {
-    return avxemu_real_sigprocmask(how, set, old);
+    return application_mask(avxemu_real_sigprocmask, how, set, old);
 }
 int avxemu_pthread_sigmask(int how, const sigset_t *set, sigset_t *old) {
-    return avxemu_real_pthread_sigmask(how, set, old);
+    return application_mask(avxemu_real_pthread_sigmask, how, set, old);
 }
 
 /*
